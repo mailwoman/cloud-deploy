@@ -1,0 +1,192 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/0.1.2-preview/CreateUIDefinition.MultiVm.json#",
+  "handler": "Microsoft.Azure.CreateUIDef",
+  "version": "0.1.2-preview",
+  "parameters": {
+    "config": {
+      "isWizard": true,
+      "basics": {
+        "description": "Deploy Mailwoman onto an Azure Kubernetes Service (AKS) cluster. Boots parse-only by default with bundled neural weights, zero metering SDK, and zero outbound network egress."
+      }
+    },
+    "basics": [
+      {
+        "name": "clusterName",
+        "type": "Microsoft.Common.TextBox",
+        "label": "AKS Cluster Name",
+        "toolTip": "Name of the existing AKS managed cluster in the selected resource group.",
+        "constraints": {
+          "required": true,
+          "regex": "^[a-zA-Z0-9][a-zA-Z0-9-]{0,61}[a-zA-Z0-9]$",
+          "validationMessage": "Enter a valid AKS cluster name."
+        }
+      },
+      {
+        "name": "extensionResourceName",
+        "type": "Microsoft.Common.TextBox",
+        "label": "Extension Resource Name",
+        "defaultValue": "mailwoman",
+        "toolTip": "Name of the AKS cluster extension instance.",
+        "constraints": {
+          "required": true,
+          "regex": "^[a-z0-9][a-z0-9-]{0,61}[a-z0-9]$",
+          "validationMessage": "Use lowercase alphanumeric characters and hyphens."
+        }
+      },
+      {
+        "name": "releaseNamespace",
+        "type": "Microsoft.Common.TextBox",
+        "label": "Kubernetes Namespace",
+        "defaultValue": "mailwoman",
+        "toolTip": "Target Kubernetes namespace for Mailwoman pods and services.",
+        "constraints": {
+          "required": true,
+          "regex": "^[a-z0-9][a-z0-9-]{0,61}[a-z0-9]$",
+          "validationMessage": "Enter a valid DNS-1123 Kubernetes namespace name."
+        }
+      }
+    ],
+    "steps": [
+      {
+        "name": "runtime",
+        "label": "Runtime & Scaling",
+        "elements": [
+          {
+            "name": "replicaCount",
+            "type": "Microsoft.Common.Slider",
+            "label": "Replica Count",
+            "min": 1,
+            "max": 20,
+            "defaultValue": 2,
+            "subLabel": "Pods",
+            "toolTip": "Number of Mailwoman HTTP and OGC API pods to schedule."
+          },
+          {
+            "name": "batchMax",
+            "type": "Microsoft.Common.TextBox",
+            "label": "Maximum Batch Request Size",
+            "defaultValue": "1000",
+            "toolTip": "Maximum addresses accepted per /parse/batch or /batch request (1-10000).",
+            "constraints": {
+              "required": true,
+              "regex": "^([1-9][0-9]{0,3}|10000)$",
+              "validationMessage": "Enter an integer between 1 and 10000."
+            }
+          },
+          {
+            "name": "serviceType",
+            "type": "Microsoft.Common.DropDown",
+            "label": "Kubernetes Service Type",
+            "defaultValue": "ClusterIP",
+            "toolTip": "Keep ClusterIP for private VNet workloads.",
+            "constraints": {
+              "allowedValues": [
+                {
+                  "label": "ClusterIP (Private)",
+                  "value": "ClusterIP"
+                },
+                {
+                  "label": "NodePort",
+                  "value": "NodePort"
+                },
+                {
+                  "label": "LoadBalancer",
+                  "value": "LoadBalancer"
+                }
+              ],
+              "required": true
+            }
+          }
+        ]
+      },
+      {
+        "name": "licensing",
+        "label": "BYOL License (Secret Reference)",
+        "elements": [
+          {
+            "name": "licenseNotice",
+            "type": "Microsoft.Common.InfoBox",
+            "visible": true,
+            "options": {
+              "icon": "Info",
+              "text": "Mailwoman runs under AGPL-3.0-only with no license key, or commercial BYOL using an offline Ed25519 mwl1 token. Reference a pre-created Kubernetes Secret (or Azure Key Vault CSI synced Secret) so raw tokens never enter ARM deployment history."
+            }
+          },
+          {
+            "name": "licenseKeySecretName",
+            "type": "Microsoft.Common.TextBox",
+            "label": "Kubernetes Secret Name (Optional)",
+            "defaultValue": "",
+            "toolTip": "Existing Kubernetes Secret in the release namespace holding MAILWOMAN_LICENSE_KEY. Leave empty for AGPL-3.0-only.",
+            "constraints": {
+              "required": false,
+              "regex": "^([a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?)?$",
+              "validationMessage": "Enter a valid Kubernetes Secret name or leave blank."
+            }
+          },
+          {
+            "name": "licenseKeySecretKey",
+            "type": "Microsoft.Common.TextBox",
+            "label": "Secret Key Name",
+            "defaultValue": "MAILWOMAN_LICENSE_KEY",
+            "toolTip": "Key inside the Kubernetes Secret containing the mwl1 token.",
+            "visible": "[not(empty(steps('licensing').licenseKeySecretName))]",
+            "constraints": {
+              "required": true
+            }
+          }
+        ]
+      },
+      {
+        "name": "storage",
+        "label": "Optional Gazetteer Storage (/data)",
+        "elements": [
+          {
+            "name": "enableGazetteerPvc",
+            "type": "Microsoft.Common.CheckBox",
+            "label": "Mount an existing read-only PersistentVolumeClaim at /data",
+            "defaultValue": false,
+            "toolTip": "Leave unchecked to boot parse-only with zero external gazetteer. Check to enable /geocode and /batch using an existing ReadOnlyMany PVC."
+          },
+          {
+            "name": "gazetteerPvcName",
+            "type": "Microsoft.Common.TextBox",
+            "label": "Existing Gazetteer PVC Name",
+            "defaultValue": "",
+            "toolTip": "Name of an existing PersistentVolumeClaim in the release namespace containing wof/candidate.db.",
+            "visible": "[steps('storage').enableGazetteerPvc]",
+            "constraints": {
+              "required": true,
+              "regex": "^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$",
+              "validationMessage": "Enter a valid Kubernetes PersistentVolumeClaim name."
+            }
+          },
+          {
+            "name": "candidateDbPath",
+            "type": "Microsoft.Common.TextBox",
+            "label": "Candidate Gazetteer Path",
+            "defaultValue": "/data/wof/candidate.db",
+            "toolTip": "Path inside the container for MAILWOMAN_CANDIDATE_DB.",
+            "visible": "[steps('storage').enableGazetteerPvc]",
+            "constraints": {
+              "required": true
+            }
+          }
+        ]
+      }
+    ],
+    "outputs": {
+      "clusterName": "[basics('clusterName')]",
+      "extensionResourceName": "[basics('extensionResourceName')]",
+      "releaseNamespace": "[basics('releaseNamespace')]",
+      "replicaCount": "[steps('runtime').replicaCount]",
+      "batchMax": "[int(steps('runtime').batchMax)]",
+      "serviceType": "[steps('runtime').serviceType]",
+      "licenseKeySecretName": "[steps('licensing').licenseKeySecretName]",
+      "licenseKeySecretKey": "[if(empty(steps('licensing').licenseKeySecretName), 'MAILWOMAN_LICENSE_KEY', steps('licensing').licenseKeySecretKey)]",
+      "enableGazetteerPvc": "[steps('storage').enableGazetteerPvc]",
+      "gazetteerPvcName": "[if(steps('storage').enableGazetteerPvc, steps('storage').gazetteerPvcName, '')]",
+      "candidateDbPath": "[if(steps('storage').enableGazetteerPvc, steps('storage').candidateDbPath, '/data/wof/candidate.db')]"
+    }
+  }
+}

@@ -1,0 +1,124 @@
+x-google-marketplace:
+  schemaVersion: v2
+  applicationApiVersion: v1beta1
+  publishedVersion: '13.0.0'
+  publishedVersionMetadata:
+    releaseNote: >-
+      Mailwoman 13.0.0 GKE BYOL release. Hardened non-root HTTP and OGC API
+      with bundled neural address-parsing weights, optional read-only /data
+      gazetteer PVC, offline mwl1 Ed25519 license verification, zero metering
+      SDK, and zero outbound network egress.
+    releaseTypes:
+      - Feature
+    recommended: true
+  managedUpdates:
+    kalmSupported: false
+  images:
+    '':
+      properties:
+        image.full:
+          type: FULL
+        image.repository:
+          type: REPO_WITHOUT_REGISTRY
+        image.registry:
+          type: REGISTRY
+        image.tag:
+          type: TAG
+
+properties:
+  name:
+    type: string
+    x-google-marketplace:
+      type: NAME
+  namespace:
+    type: string
+    x-google-marketplace:
+      type: NAMESPACE
+  image.full:
+    type: string
+    title: Mailwoman Container Image
+    description: >-
+      Artifact Registry digest-pinned Mailwoman image promoted by the GCP
+      Marketplace publishing pipeline.
+    default: ghcr.io/sister-software/mailwoman:13.0.0
+  replicaCount:
+    type: integer
+    title: Replicas
+    description: Number of Mailwoman pods to deploy.
+    default: 2
+    minimum: 1
+    maximum: 50
+  batchMax:
+    type: integer
+    title: Maximum Batch Size
+    description: Maximum number of addresses per /parse/batch or /batch request.
+    default: 1000
+    minimum: 1
+    maximum: 10000
+  service.type:
+    type: string
+    title: Kubernetes Service Type
+    description: >-
+      Keep ClusterIP for VPC-private GKE workloads; select LoadBalancer only
+      when fronting with an internal or external GKE load balancer.
+    default: ClusterIP
+    enum:
+      - ClusterIP
+      - NodePort
+      - LoadBalancer
+  resources.requests.cpu:
+    type: string
+    title: CPU Request
+    default: 500m
+  resources.requests.memory:
+    type: string
+    title: Memory Request
+    default: 1Gi
+  resources.limits.cpu:
+    type: string
+    title: CPU Limit
+    default: '2'
+  resources.limits.memory:
+    type: string
+    title: Memory Limit
+    default: 4Gi
+  gazetteer.enabled:
+    type: boolean
+    title: Mount Read-Only Gazetteer PVC (/data)
+    description: >-
+      Disabled by default so Mailwoman boots immediately in parse-only mode
+      with zero external gazetteer. Enable to mount an existing ReadOnlyMany or
+      Filestore PVC at /data for /geocode and /batch routes.
+    default: false
+  gazetteer.existingClaim:
+    type: string
+    title: Existing Gazetteer PVC Name
+    description: >-
+      Name of an existing PersistentVolumeClaim in the target namespace holding
+      the Mailwoman gazetteer (mounted read-only at /data).
+    default: ''
+  gazetteer.candidateDbPath:
+    type: string
+    title: Candidate Gazetteer Path
+    description: Container path for MAILWOMAN_CANDIDATE_DB when gazetteer.enabled is true.
+    default: /data/wof/candidate.db
+  license.existingSecret:
+    type: string
+    title: BYOL License Kubernetes Secret Name (Optional)
+    description: >-
+      Optional Kubernetes Secret name containing an offline mwl1 Ed25519
+      MAILWOMAN_LICENSE_KEY token. Leave empty for AGPL-3.0-only deployments.
+      Mailwoman verifies mwl1 keys strictly offline with zero outbound metering
+      or Service Control egress.
+    default: ''
+  license.secretKey:
+    type: string
+    title: BYOL License Secret Key
+    description: Key name inside license.existingSecret holding the mwl1 token.
+    default: MAILWOMAN_LICENSE_KEY
+
+required:
+  - name
+  - namespace
+  - replicaCount
+  - service.type

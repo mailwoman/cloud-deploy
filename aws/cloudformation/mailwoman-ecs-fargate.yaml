@@ -1,0 +1,761 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >-
+  Mailwoman ECS Fargate service — hardened parse-only default with optional
+  read-only EFS gazetteer and Secrets Manager offline mwl1 license key, ready
+  for AWS Service Catalog.
+
+Metadata:
+  AWSToolsMetrics:
+    AWSAgentToolkit: aws-cloudformation@3
+  com.aws.cloudformation.Context:
+    arch: >-
+      ECS Fargate (X86_64 or ARM64 Graviton) behind an internal-by-default ALB
+      serving the Mailwoman HTTP and OGC API on container port 9895.
+    must:
+      - Container runs non-root (1000:1000) with ReadonlyRootFilesystem true and /tmp ephemeral volume.
+      - Default deployment boots parse-only with zero external gazetteer; EFS mounts /data read-only when attached.
+      - Offline mwl1 commercial license key is injected via Secrets Manager valueFrom, never as a plaintext parameter.
+    owner: Mailwoman Cloud Packaging
+  AWS::CloudFormation::Interface:
+    ParameterGroups:
+      - Label:
+          default: Container & Compute Configuration
+        Parameters:
+          - ImageUri
+          - CpuArchitecture
+          - TaskSize
+          - DesiredCount
+          - BatchMax
+      - Label:
+          default: Networking & Load Balancing
+        Parameters:
+          - VpcId
+          - PrivateSubnetIds
+          - AlbSubnetIds
+          - AlbScheme
+          - AllowedIngressCidr
+          - AlbCertificateArn
+          - AssignPublicIp
+          - ExistingClusterArn
+      - Label:
+          default: Optional Gazetteer Storage (Amazon EFS)
+        Parameters:
+          - EfsFileSystemId
+          - EfsAccessPointId
+          - CandidateDbPath
+      - Label:
+          default: Optional Commercial License (AWS Secrets Manager)
+        Parameters:
+          - LicenseKeySecretArn
+          - LicenseKeyKmsKeyArn
+      - Label:
+          default: Logging & Encryption
+        Parameters:
+          - LogRetentionInDays
+          - LogGroupKmsKeyArn
+    ParameterLabels:
+      ImageUri:
+        default: Container Image URI
+      CpuArchitecture:
+        default: Fargate CPU Architecture
+      TaskSize:
+        default: Fargate Task Size Profile
+      DesiredCount:
+        default: Desired Task Count
+      BatchMax:
+        default: Maximum Batch Request Size
+      VpcId:
+        default: VPC ID
+      PrivateSubnetIds:
+        default: Private Task Subnets
+      AlbSubnetIds:
+        default: Load Balancer Subnets
+      AlbScheme:
+        default: Load Balancer Scheme
+      AllowedIngressCidr:
+        default: Allowed Client CIDR
+      AlbCertificateArn:
+        default: ACM TLS Certificate ARN (Optional)
+      AssignPublicIp:
+        default: Assign Public IP to Tasks
+      ExistingClusterArn:
+        default: Existing ECS Cluster ARN (Optional)
+      EfsFileSystemId:
+        default: EFS File System ID (Optional)
+      EfsAccessPointId:
+        default: EFS Access Point ID (Optional)
+      CandidateDbPath:
+        default: Candidate Gazetteer Path in Container
+      LicenseKeySecretArn:
+        default: MAILWOMAN_LICENSE_KEY Secret ARN (Optional)
+      LicenseKeyKmsKeyArn:
+        default: Secrets Manager KMS Key ARN (Optional)
+      LogRetentionInDays:
+        default: CloudWatch Log Retention (Days)
+      LogGroupKmsKeyArn:
+        default: CloudWatch Logs KMS Key ARN (Optional)
+
+Parameters:
+  ImageUri:
+    Type: String
+    Default: ghcr.io/sister-software/mailwoman:13.0.0
+    MinLength: 1
+    Description: >-
+      Container image URI. Override with an Amazon ECR or AWS Marketplace ECR
+      image URI (preferably digest-pinned) for air-gapped or VPC-endpoint-only
+      deployments.
+
+  CpuArchitecture:
+    Type: String
+    Default: X86_64
+    AllowedValues:
+      - X86_64
+      - ARM64
+    Description: >-
+      Fargate CPU architecture. Use X86_64 for the standard linux/amd64 image or
+      ARM64 for AWS Graviton with an arm64 image manifest.
+
+  TaskSize:
+    Type: String
+    Default: medium
+    AllowedValues:
+      - small
+      - medium
+      - large
+      - xlarge
+    Description: >-
+      Fargate CPU and memory profile: small (0.5 vCPU / 1 GiB), medium (1 vCPU /
+      2 GiB), large (2 vCPU / 4 GiB), or xlarge (4 vCPU / 8 GiB).
+
+  DesiredCount:
+    Type: Number
+    Default: 2
+    MinValue: 1
+    MaxValue: 50
+    Description: Number of Fargate tasks to maintain behind the Application Load Balancer.
+
+  BatchMax:
+    Type: Number
+    Default: 1000
+    MinValue: 1
+    MaxValue: 10000
+    Description: Maximum number of addresses accepted per /parse/batch or /batch request.
+
+  VpcId:
+    Type: AWS::EC2::VPC::Id
+    Description: Target VPC for the Application Load Balancer and ECS Fargate tasks.
+
+  PrivateSubnetIds:
+    Type: List<AWS::EC2::Subnet::Id>
+    Description: Private subnets (at least two Availability Zones) for ECS Fargate tasks.
+
+  AlbSubnetIds:
+    Type: List<AWS::EC2::Subnet::Id>
+    Description: Subnets (at least two Availability Zones) for the Application Load Balancer.
+
+  AlbScheme:
+    Type: String
+    Default: internal
+    AllowedValues:
+      - internal
+      - internet-facing
+    Description: >-
+      ALB exposure scheme. Defaults to internal for sovereign VPC-private
+      address processing.
+
+  AllowedIngressCidr:
+    Type: String
+    Default: 10.0.0.0/8
+    AllowedPattern: '^([0-9]{1,3}\.){3}[0-9]{1,3}/([0-9]|[1-2][0-9]|3[0-2])$'
+    ConstraintDescription: Must be a valid IPv4 CIDR block (for example 10.0.0.0/8).
+    Description: >-
+      IPv4 CIDR block permitted to reach the Application Load Balancer listener.
+
+  AlbCertificateArn:
+    Type: String
+    Default: ''
+    AllowedPattern: '^(arn:aws(-[a-z]+)?:acm:[a-z0-9-]+:[0-9]{12}:certificate/[a-zA-Z0-9-]+)?$'
+    ConstraintDescription: Must be empty or a valid ACM certificate ARN.
+    Description: >-
+      Optional ACM certificate ARN to enable TLS 1.3 HTTPS on port 443. When
+      empty, the listener serves HTTP on port 80 (intended for internal VPC traffic).
+
+  AssignPublicIp:
+    Type: String
+    Default: DISABLED
+    AllowedValues:
+      - DISABLED
+      - ENABLED
+    Description: >-
+      Whether to assign public IP addresses to Fargate tasks. Keep DISABLED for
+      private subnets with NAT or VPC endpoints.
+
+  ExistingClusterArn:
+    Type: String
+    Default: ''
+    AllowedPattern: '^(arn:aws(-[a-z]+)?:ecs:[a-z0-9-]+:[0-9]{12}:cluster/[a-zA-Z0-9_-]+)?$'
+    ConstraintDescription: Must be empty or a valid ECS Cluster ARN.
+    Description: >-
+      Optional existing ECS cluster ARN. Leave empty to create a dedicated ECS
+      cluster with Container Insights enabled.
+
+  EfsFileSystemId:
+    Type: String
+    Default: ''
+    AllowedPattern: '^(fs-[0-9a-f]{8,17})?$'
+    ConstraintDescription: Must be empty or a valid EFS file system ID (fs-xxxxxxxx).
+    Description: >-
+      Optional Amazon EFS file system ID holding the Mailwoman gazetteer mounted
+      read-only at /data. Leave empty to boot in parse-only mode with zero
+      external gazetteer.
+
+  EfsAccessPointId:
+    Type: String
+    Default: ''
+    AllowedPattern: '^(fsap-[0-9a-f]{17})?$'
+    ConstraintDescription: Must be empty or a valid EFS access point ID (fsap-xxxxxxxxxxxxxxxxx).
+    Description: >-
+      Optional Amazon EFS access point ID for IAM-authorized read-only mounting
+      when EfsFileSystemId is provided.
+
+  CandidateDbPath:
+    Type: String
+    Default: /data/wof/candidate.db
+    MinLength: 1
+    Description: >-
+      Path inside the container for MAILWOMAN_CANDIDATE_DB when EfsFileSystemId
+      is attached. Ignored in parse-only mode.
+
+  LicenseKeySecretArn:
+    Type: String
+    Default: ''
+    AllowedPattern: '^(arn:aws(-[a-z]+)?:secretsmanager:[a-z0-9-]+:[0-9]{12}:secret:[a-zA-Z0-9/_+=.@-]+)?$'
+    ConstraintDescription: Must be empty or a valid Secrets Manager secret ARN.
+    Description: >-
+      Optional AWS Secrets Manager ARN holding an offline mwl1 Ed25519
+      MAILWOMAN_LICENSE_KEY token. Leave empty for AGPL-3.0-only deployments.
+
+  LicenseKeyKmsKeyArn:
+    Type: String
+    Default: ''
+    AllowedPattern: '^(arn:aws(-[a-z]+)?:kms:[a-z0-9-]+:[0-9]{12}:key/[a-zA-Z0-9-]+)?$'
+    ConstraintDescription: Must be empty or a valid KMS key ARN.
+    Description: >-
+      Optional customer-managed KMS key ARN if the Secrets Manager secret is
+      encrypted with a CMK rather than the default aws/secretsmanager key.
+
+  LogRetentionInDays:
+    Type: Number
+    Default: 30
+    AllowedValues:
+      - 7
+      - 14
+      - 30
+      - 60
+      - 90
+      - 180
+      - 365
+    Description: CloudWatch Logs retention period in days.
+
+  LogGroupKmsKeyArn:
+    Type: String
+    Default: ''
+    AllowedPattern: '^(arn:aws(-[a-z]+)?:kms:[a-z0-9-]+:[0-9]{12}:key/[a-zA-Z0-9-]+)?$'
+    ConstraintDescription: Must be empty or a valid KMS key ARN.
+    Description: Optional KMS key ARN to encrypt the CloudWatch Log Group at rest.
+
+Mappings:
+  TaskSizes:
+    small:
+      Cpu: '512'
+      Memory: '1024'
+    medium:
+      Cpu: '1024'
+      Memory: '2048'
+    large:
+      Cpu: '2048'
+      Memory: '4096'
+    xlarge:
+      Cpu: '4096'
+      Memory: '8192'
+
+Conditions:
+  CreateCluster: !Equals [!Ref ExistingClusterArn, '']
+  UseEfs: !Not [!Equals [!Ref EfsFileSystemId, '']]
+  UseEfsAccessPoint: !And
+    - !Condition UseEfs
+    - !Not [!Equals [!Ref EfsAccessPointId, '']]
+  HasLicenseKeySecret: !Not [!Equals [!Ref LicenseKeySecretArn, '']]
+  HasLicenseKeyKmsKey: !And
+    - !Condition HasLicenseKeySecret
+    - !Not [!Equals [!Ref LicenseKeyKmsKeyArn, '']]
+  HasCertificate: !Not [!Equals [!Ref AlbCertificateArn, '']]
+  HasLogGroupKmsKey: !Not [!Equals [!Ref LogGroupKmsKeyArn, '']]
+
+Resources:
+  LogGroup:
+    Type: AWS::Logs::LogGroup
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Dedicated per-stack log group with bounded retention and optional CMK encryption.
+        must:
+          - Prefix matches TaskDefinition awslogs-group option.
+        mutable: free-to-tune
+    Properties:
+      LogGroupName: !Sub '/ecs/${AWS::StackName}-mailwoman'
+      RetentionInDays: !Ref LogRetentionInDays
+      KmsKeyId: !If
+        - HasLogGroupKmsKey
+        - !Ref LogGroupKmsKeyArn
+        - !Ref AWS::NoValue
+
+  EcsCluster:
+    Type: AWS::ECS::Cluster
+    Condition: CreateCluster
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Isolated Fargate cluster created when caller does not supply ExistingClusterArn.
+        must:
+          - Container Insights enabled for task CPU/memory visibility.
+        mutable: change-with-constraints
+    Properties:
+      ClusterName: !Sub '${AWS::StackName}-mailwoman'
+      ClusterSettings:
+        - Name: containerInsights
+          Value: enabled
+
+  TaskExecutionRole:
+    Type: AWS::IAM::Role
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Fargate control-plane role for image pulls, CloudWatch log writes, and optional Secrets Manager injection.
+        must:
+          - Trust policy scoped with aws:SourceAccount and ecs SourceArn to prevent confused deputy.
+          - Secrets Manager and KMS permissions attach only when LicenseKeySecretArn is configured.
+        mutable: review-required
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ecs-tasks.amazonaws.com
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+              ArnLike:
+                aws:SourceArn: !Sub 'arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:*'
+      ManagedPolicyArns:
+        - !Sub 'arn:${AWS::Partition}:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy'
+      Policies:
+        - PolicyName: CloudWatchLogsScoped
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !Sub '${LogGroup.Arn}:*'
+
+  TaskExecutionLicenseSecretPolicy:
+    Type: AWS::IAM::Policy
+    Condition: HasLicenseKeySecret
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Least-privilege Secrets Manager read for offline mwl1 license key injection at task startup.
+        must:
+          - Scoped strictly to LicenseKeySecretArn; never grant wildcard secretsmanager:GetSecretValue.
+        mutable: review-required
+    Properties:
+      PolicyName: MailwomanLicenseSecretRead
+      Roles:
+        - !Ref TaskExecutionRole
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Action:
+              - secretsmanager:GetSecretValue
+            Resource: !Ref LicenseKeySecretArn
+
+  TaskExecutionLicenseKmsPolicy:
+    Type: AWS::IAM::Policy
+    Condition: HasLicenseKeyKmsKey
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Allows ECS execution agent to decrypt CMK-encrypted Secrets Manager license secret.
+        must:
+          - Scoped to LicenseKeyKmsKeyArn only.
+        mutable: review-required
+    Properties:
+      PolicyName: MailwomanLicenseKmsDecrypt
+      Roles:
+        - !Ref TaskExecutionRole
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Action:
+              - kms:Decrypt
+            Resource: !Ref LicenseKeyKmsKeyArn
+
+  TaskRole:
+    Type: AWS::IAM::Role
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Application runtime role carrying zero AWS API permissions by default for air-gapped sovereign operation.
+        must:
+          - Never grant outbound metering or telemetry permissions.
+          - EFS policy, when enabled, permits ClientMount only (read-only).
+        mutable: review-required
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ecs-tasks.amazonaws.com
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+              ArnLike:
+                aws:SourceArn: !Sub 'arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:*'
+
+  TaskRoleEfsReadOnlyPolicy:
+    Type: AWS::IAM::Policy
+    Condition: UseEfsAccessPoint
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Grants read-only IAM mount authorization on the configured EFS access point for /data gazetteer files.
+        must:
+          - Permit elasticfilesystem:ClientMount only; never grant ClientWrite or ClientRootAccess.
+        mutable: review-required
+    Properties:
+      PolicyName: MailwomanEfsReadOnlyMount
+      Roles:
+        - !Ref TaskRole
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Action:
+              - elasticfilesystem:ClientMount
+            Resource: !Sub 'arn:${AWS::Partition}:elasticfilesystem:${AWS::Region}:${AWS::AccountId}:file-system/${EfsFileSystemId}'
+            Condition:
+              StringEquals:
+                elasticfilesystem:AccessPointArn: !Sub 'arn:${AWS::Partition}:elasticfilesystem:${AWS::Region}:${AWS::AccountId}:access-point/${EfsAccessPointId}'
+
+  AlbSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Restricts inbound ALB traffic to AllowedIngressCidr on listener port 443 (TLS) or 80 (internal HTTP).
+        must:
+          - Ingress defaults to RFC1918 CIDR, never open to 0.0.0.0/0 by default.
+        mutable: review-required
+    Properties:
+      GroupDescription: !Sub '${AWS::StackName} Mailwoman ALB security group'
+      VpcId: !Ref VpcId
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: !If [HasCertificate, 443, 80]
+          ToPort: !If [HasCertificate, 443, 80]
+          CidrIp: !Ref AllowedIngressCidr
+          Description: Allowed client access to Mailwoman ALB
+
+  TaskSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Isolates Mailwoman container port 9895 to ALB traffic only; egress limited to HTTPS pulls/endpoints and optional NFS 2049.
+        must:
+          - Inbound port 9895 permitted exclusively from AlbSecurityGroup.
+        mutable: review-required
+    Properties:
+      GroupDescription: !Sub '${AWS::StackName} Mailwoman ECS task security group'
+      VpcId: !Ref VpcId
+      SecurityGroupEgress:
+        - IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          CidrIp: 0.0.0.0/0
+          Description: HTTPS egress for image registry and AWS VPC endpoints
+
+  TaskSecurityGroupEfsEgress:
+    Type: AWS::EC2::SecurityGroupEgress
+    Condition: UseEfs
+    Properties:
+      GroupId: !Ref TaskSecurityGroup
+      IpProtocol: tcp
+      FromPort: 2049
+      ToPort: 2049
+      CidrIp: 0.0.0.0/0
+      Description: NFSv4 egress to Amazon EFS mount targets for read-only /data gazetteer
+
+  AlbToTaskEgress:
+    Type: AWS::EC2::SecurityGroupEgress
+    Properties:
+      GroupId: !Ref AlbSecurityGroup
+      DestinationSecurityGroupId: !Ref TaskSecurityGroup
+      IpProtocol: tcp
+      FromPort: 9895
+      ToPort: 9895
+      Description: Forward HTTP requests from ALB to Mailwoman tasks
+
+  TaskFromAlbIngress:
+    Type: AWS::EC2::SecurityGroupIngress
+    Properties:
+      GroupId: !Ref TaskSecurityGroup
+      SourceSecurityGroupId: !Ref AlbSecurityGroup
+      IpProtocol: tcp
+      FromPort: 9895
+      ToPort: 9895
+      Description: Accept HTTP API and health check traffic from ALB
+
+  LoadBalancer:
+    Type: AWS::ElasticLoadBalancingV2::LoadBalancer
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Layer 7 load balancer terminating client traffic and dropping malformed HTTP headers.
+        must:
+          - routing.http.drop_invalid_header_fields.enabled stays true.
+        mutable: change-with-constraints
+    Properties:
+      Type: application
+      Scheme: !Ref AlbScheme
+      Subnets: !Ref AlbSubnetIds
+      SecurityGroups:
+        - !Ref AlbSecurityGroup
+      LoadBalancerAttributes:
+        - Key: routing.http.drop_invalid_header_fields.enabled
+          Value: 'true'
+
+  TargetGroup:
+    Type: AWS::ElasticLoadBalancingV2::TargetGroup
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: IP target group probing Mailwoman /health endpoint on port 9895; healthy in parse-only and gazetteer modes.
+        must:
+          - TargetType must be ip for Fargate awsvpc networking.
+          - HealthCheckPath /health returns HTTP 200 without external gazetteer.
+        mutable: change-with-constraints
+    Properties:
+      VpcId: !Ref VpcId
+      Port: 9895
+      Protocol: HTTP
+      TargetType: ip
+      HealthCheckEnabled: true
+      HealthCheckPath: /health
+      HealthCheckProtocol: HTTP
+      HealthCheckPort: traffic-port
+      HealthCheckIntervalSeconds: 30
+      HealthCheckTimeoutSeconds: 5
+      HealthyThresholdCount: 2
+      UnhealthyThresholdCount: 3
+      Matcher:
+        HttpCode: '200'
+      TargetGroupAttributes:
+        - Key: deregistration_delay.timeout_seconds
+          Value: '30'
+
+  AlbListener:
+    Type: AWS::ElasticLoadBalancingV2::Listener
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Single listener resource switching cleanly between TLS 1.3 HTTPS (443) and internal HTTP (80) based on AlbCertificateArn.
+        must:
+          - Enforce ELBSecurityPolicy-TLS13-1-2-2021-06 whenever TLS is enabled.
+        mutable: change-with-constraints
+    Properties:
+      LoadBalancerArn: !Ref LoadBalancer
+      Port: !If [HasCertificate, 443, 80]
+      Protocol: !If [HasCertificate, HTTPS, HTTP]
+      Certificates: !If
+        - HasCertificate
+        - - CertificateArn: !Ref AlbCertificateArn
+        - !Ref AWS::NoValue
+      SslPolicy: !If
+        - HasCertificate
+        - ELBSecurityPolicy-TLS13-1-2-2021-06
+        - !Ref AWS::NoValue
+      DefaultActions:
+        - Type: forward
+          TargetGroupArn: !Ref TargetGroup
+
+  TaskDefinition:
+    Type: AWS::ECS::TaskDefinition
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Hardened Fargate task running ghcr.io/sister-software/mailwoman non-root with immutable rootfs, /tmp ephemeral mount, optional EFS /data:ro, and optional Secrets Manager license key.
+        must:
+          - ReadonlyRootFilesystem stays true with writable /tmp bind volume.
+          - User 1000:1000 matches node user in node:24-slim base image; drop ALL Linux capabilities.
+          - MAILWOMAN_CANDIDATE_DB is set only when EFS is attached so parse-only mode boots cleanly with zero external gazetteer.
+        mutable: change-with-constraints
+    Properties:
+      Family: !Sub '${AWS::StackName}-mailwoman'
+      RequiresCompatibilities:
+        - FARGATE
+      NetworkMode: awsvpc
+      Cpu: !FindInMap [TaskSizes, !Ref TaskSize, Cpu]
+      Memory: !FindInMap [TaskSizes, !Ref TaskSize, Memory]
+      RuntimePlatform:
+        CpuArchitecture: !Ref CpuArchitecture
+        OperatingSystemFamily: LINUX
+      ExecutionRoleArn: !GetAtt TaskExecutionRole.Arn
+      TaskRoleArn: !GetAtt TaskRole.Arn
+      Volumes:
+        - Name: tmp
+        - !If
+          - UseEfs
+          - Name: mailwoman-data
+            EFSVolumeConfiguration:
+              FilesystemId: !Ref EfsFileSystemId
+              TransitEncryption: ENABLED
+              AuthorizationConfig: !If
+                - UseEfsAccessPoint
+                - AccessPointId: !Ref EfsAccessPointId
+                  IAM: ENABLED
+                - !Ref AWS::NoValue
+          - !Ref AWS::NoValue
+      ContainerDefinitions:
+        - Name: mailwoman
+          Image: !Ref ImageUri
+          Essential: true
+          User: '1000:1000'
+          ReadonlyRootFilesystem: true
+          StopTimeout: 30
+          LinuxParameters:
+            InitProcessEnabled: true
+            Capabilities:
+              Drop:
+                - ALL
+          PortMappings:
+            - ContainerPort: 9895
+              Protocol: tcp
+          MountPoints:
+            - SourceVolume: tmp
+              ContainerPath: /tmp
+              ReadOnly: false
+            - !If
+              - UseEfs
+              - SourceVolume: mailwoman-data
+                ContainerPath: /data
+                ReadOnly: true
+              - !Ref AWS::NoValue
+          Environment:
+            - Name: NODE_ENV
+              Value: production
+            - Name: MAILWOMAN_DATA_ROOT
+              Value: /data
+            - Name: MAILWOMAN_BATCH_MAX
+              Value: !Sub '${BatchMax}'
+            - !If
+              - UseEfs
+              - Name: MAILWOMAN_CANDIDATE_DB
+                Value: !Ref CandidateDbPath
+              - !Ref AWS::NoValue
+          Secrets: !If
+            - HasLicenseKeySecret
+            - - Name: MAILWOMAN_LICENSE_KEY
+                ValueFrom: !Ref LicenseKeySecretArn
+            - !Ref AWS::NoValue
+          HealthCheck:
+            Command:
+              - CMD-SHELL
+              - node -e "fetch('http://127.0.0.1:9895/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+            Interval: 30
+            Timeout: 5
+            Retries: 3
+            StartPeriod: 60
+          LogConfiguration:
+            LogDriver: awslogs
+            Options:
+              awslogs-group: !Ref LogGroup
+              awslogs-region: !Ref AWS::Region
+              awslogs-stream-prefix: mailwoman
+
+  EcsService:
+    Type: AWS::ECS::Service
+    DependsOn: AlbListener
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Fargate 1.4.0 service with circuit-breaker rollback and zero ECS Exec surface.
+        must:
+          - PlatformVersion >= 1.4.0 required for EFS mounts and ephemeral storage controls.
+          - DependsOn AlbListener prevents target-group registration race during creation.
+        mutable: change-with-constraints
+    Properties:
+      Cluster: !If [CreateCluster, !Ref EcsCluster, !Ref ExistingClusterArn]
+      LaunchType: FARGATE
+      PlatformVersion: 1.4.0
+      DesiredCount: !Ref DesiredCount
+      TaskDefinition: !Ref TaskDefinition
+      HealthCheckGracePeriodSeconds: 60
+      EnableExecuteCommand: false
+      DeploymentConfiguration:
+        MinimumHealthyPercent: 100
+        MaximumPercent: 200
+        DeploymentCircuitBreaker:
+          Enable: true
+          Rollback: true
+      NetworkConfiguration:
+        AwsvpcConfiguration:
+          Subnets: !Ref PrivateSubnetIds
+          SecurityGroups:
+            - !Ref TaskSecurityGroup
+          AssignPublicIp: !Ref AssignPublicIp
+      LoadBalancers:
+        - ContainerName: mailwoman
+          ContainerPort: 9895
+          TargetGroupArn: !Ref TargetGroup
+
+Outputs:
+  LoadBalancerDnsName:
+    Description: DNS name of the Mailwoman Application Load Balancer.
+    Value: !GetAtt LoadBalancer.DNSName
+
+  ServiceEndpointUrl:
+    Description: Base URL of the Mailwoman HTTP and OGC API.
+    Value: !Sub
+      - '${Scheme}://${DnsName}'
+      - Scheme: !If [HasCertificate, https, http]
+        DnsName: !GetAtt LoadBalancer.DNSName
+
+  HealthCheckUrl:
+    Description: Health endpoint URL (/health).
+    Value: !Sub
+      - '${Scheme}://${DnsName}/health'
+      - Scheme: !If [HasCertificate, https, http]
+        DnsName: !GetAtt LoadBalancer.DNSName
+
+  ClusterArn:
+    Description: ARN of the ECS cluster running Mailwoman.
+    Value: !If [CreateCluster, !GetAtt EcsCluster.Arn, !Ref ExistingClusterArn]
+
+  ServiceArn:
+    Description: ARN of the ECS Fargate service.
+    Value: !Ref EcsService
+
+  TaskDefinitionArn:
+    Description: ARN of the registered ECS task definition.
+    Value: !Ref TaskDefinition
+
+  TaskSecurityGroupId:
+    Description: Security group ID attached to Mailwoman Fargate tasks (allow TCP 2049 on EFS mount targets from this SG).
+    Value: !Ref TaskSecurityGroup
+
+  TaskRoleArn:
+    Description: IAM role ARN assumed by Mailwoman containers at runtime.
+    Value: !GetAtt TaskRole.Arn
+
+  LogGroupName:
+    Description: CloudWatch Logs group receiving Mailwoman container logs.
+    Value: !Ref LogGroup
+
+  RuntimeMode:
+    Description: Active deployment mode (parse-only when EFS is omitted; gazetteer-efs when attached).
+    Value: !If [UseEfs, gazetteer-efs, parse-only]

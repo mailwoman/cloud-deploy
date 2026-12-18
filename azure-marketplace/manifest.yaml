@@ -1,0 +1,24 @@
+# Azure Marketplace Container Offer (AKS BYOL) CNAB bundle manifest for `cpa buildbundle`.
+# Reference: https://learn.microsoft.com/en-us/azure/marketplace/azure-container-package-app
+applicationName: mailwoman
+publisher: sistersoftware
+version: 13.0.0
+helmChart: ./charts/mailwoman-13.0.0.tgz
+clusterArmTemplate: ./mainTemplate.json
+uiDefinition: ./createUIDefinition.json
+registryServer: mailwomanmarketplace.azurecr.io
+extensionType: sistersoftware.mailwoman
+plan:
+  name: mailwoman-byol
+  product: mailwoman
+  publisher: sistersoftware
+  version: 13.0.0
+images:
+  - name: mailwoman
+    image: mailwomanmarketplace.azurecr.io/mailwoman/mailwoman:13.0.0
+    registry: mailwomanmarketplace.azurecr.io
+    repository: mailwoman/mailwoman
+    tag: 13.0.0
+# BYOL offline mwl1 license verification — zero Azure Marketplace Metering Service SDK.
+metering:
+  enabled: false

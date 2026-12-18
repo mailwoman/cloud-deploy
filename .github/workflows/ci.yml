@@ -1,0 +1,133 @@
+name: Validate Cloud Deploy IaC and Marketplace Packaging
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  cloudformation:
+    name: CloudFormation (cfn-lint)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+
+      - name: Install cfn-lint
+        run: python -m pip install --no-cache-dir cfn-lint
+
+      - name: Run cfn-lint
+        run: cfn-lint --non-zero-exit-code error aws/cloudformation/mailwoman-ecs-fargate.yaml
+
+  terraform:
+    name: Terraform (${{ matrix.module }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        module:
+          - aws/terraform/ecs-fargate
+          - aws/terraform/eks-helm
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: '1.11.4'
+          terraform_wrapper: false
+
+      - name: Check formatting
+        working-directory: ${{ matrix.module }}
+        run: terraform fmt -check -recursive -diff
+
+      - name: Initialize without backend
+        working-directory: ${{ matrix.module }}
+        run: terraform init -backend=false -input=false
+
+      - name: Validate module
+        working-directory: ${{ matrix.module }}
+        run: terraform validate
+
+  json-and-yaml:
+    name: JSON and YAML Validation
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+
+      - name: Install PyYAML
+        run: python -m pip install --no-cache-dir pyyaml
+
+      - name: Validate JSON files
+        run: |
+          set -euo pipefail
+          for f in azure-marketplace/mainTemplate.json azure-marketplace/createUIDefinition.json; do
+            echo "Checking JSON: ${f}"
+            jq empty "${f}"
+          done
+          python - <<'PY'
+          import json
+
+          with open("azure-marketplace/mainTemplate.json", encoding="utf-8") as fh:
+              arm = json.load(fh)
+          assert "$schema" in arm and "deploymentTemplate.json" in arm["$schema"]
+          assert "parameters" in arm and "resources" in arm and len(arm["resources"]) >= 1
+
+          with open("azure-marketplace/createUIDefinition.json", encoding="utf-8") as fh:
+              ui = json.load(fh)
+          assert "$schema" in ui and "CreateUIDefinition" in ui["$schema"]
+          ui_outputs = set(ui["parameters"]["outputs"].keys())
+          arm_params = set(arm["parameters"].keys())
+          missing = ui_outputs - arm_params
+          assert not missing, f"createUIDefinition outputs missing from mainTemplate parameters: {missing}"
+          print(f"Verified ARM + CreateUiDefinition parameter alignment ({len(ui_outputs)} mapped outputs).")
+          PY
+
+      - name: Validate YAML files
+        run: |
+          python - <<'PY'
+          import yaml
+
+          strict_yaml_files = [
+              "gcp-marketplace/schema.yaml",
+              "azure-marketplace/manifest.yaml",
+              "aws-marketplace/ecr-promote.yml",
+              ".github/workflows/ci.yml",
+          ]
+          for path in strict_yaml_files:
+              with open(path, encoding="utf-8") as fh:
+                  data = yaml.safe_load(fh)
+              assert isinstance(data, dict), f"{path} did not parse to a mapping"
+              print(f"OK (strict YAML): {path}")
+
+          class CfnLoader(yaml.SafeLoader):
+              pass
+
+          for tag in ("!Ref", "!Sub", "!GetAtt", "!If", "!Equals", "!Not", "!And", "!Or", "!FindInMap", "!Condition", "!Join", "!Select", "!Split"):
+              CfnLoader.add_multi_constructor(tag, lambda loader, suffix, node: None)
+              CfnLoader.add_constructor(tag, lambda loader, node: None)
+
+          cfn_path = "aws/cloudformation/mailwoman-ecs-fargate.yaml"
+          with open(cfn_path, encoding="utf-8") as fh:
+              cfn = yaml.load(fh, Loader=CfnLoader)
+          assert isinstance(cfn, dict) and "Resources" in cfn
+          print(f"OK (CloudFormation YAML): {cfn_path} ({len(cfn['Resources'])} resources)")
+          PY
