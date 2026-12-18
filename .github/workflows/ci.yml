@@ -28,7 +28,7 @@ jobs:
         run: python -m pip install --no-cache-dir cfn-lint
 
       - name: Run cfn-lint
-        run: cfn-lint --non-zero-exit-code error aws/cloudformation/mailwoman-ecs-fargate.yaml
+        run: cfn-lint --non-zero-exit-code warning aws/cloudformation/mailwoman-ecs-fargate.yaml
 
   terraform:
     name: Terraform (${{ matrix.module }})
@@ -57,9 +57,11 @@ jobs:
         working-directory: ${{ matrix.module }}
         run: terraform init -backend=false -input=false
 
-      - name: Validate module
+      - name: Validate module (zero errors and zero warnings)
         working-directory: ${{ matrix.module }}
-        run: terraform validate
+        run: |
+          terraform validate
+          terraform validate -json | jq -e '.valid == true and .error_count == 0 and .warning_count == 0'
 
   json-and-yaml:
     name: JSON and YAML Validation

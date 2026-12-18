@@ -94,7 +94,7 @@ locals {
       provider = {
         aws = {
           service = "SecretsManager"
-          region  = data.aws_region.current.name
+          region  = data.aws_region.current.region
           auth = {
             jwt = {
               serviceAccountRef = {
