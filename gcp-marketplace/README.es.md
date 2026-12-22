@@ -18,10 +18,10 @@ Empaqueta Mailwoman para Google Cloud Marketplace Kubernetes Applications (GKE) 
 
 ## Arquitectura
 
-- **Imagen de aplicación**: `ghcr.io/sister-software/mailwoman:13.0.0`, promovida por digest SHA-256 inmutable al repositorio de Artifact Registry del socio.
+- **Imagen de aplicación**: `ghcr.io/sister-software/mailwoman:13.1.0-distroless`, promovida por digest SHA-256 inmutable al repositorio de Artifact Registry del socio.
 - **Imagen deployer**: Construida a partir de [`deployer/Dockerfile`](./deployer/Dockerfile), incorporando el chart Helm OCI (`oci://ghcr.io/mailwoman/charts/mailwoman`) y [`schema.yaml`](./schema.yaml).
 - **Licenciamiento**: Gratuito bajo AGPL-3.0-only de forma predeterminada, o licencia comercial BYOL mediante un `Secret` de Kubernetes existente referenciado con `license.existingSecret`. Sin `ubbagent`, sin llamadas a Google Service Control API y sin telemetría.
-- **Almacenamiento**: Arranca en modo de solo análisis por defecto (`/health` devuelve `200`, `/parse` utiliza los pesos integrados). Establezca `gazetteer.enabled=true` y `gazetteer.existingClaim` para montar un PVC de Filestore o `ReadOnlyMany` de solo lectura en `/data`.
+- **Almacenamiento**: Arranca en modo de solo análisis por defecto (`/health` devuelve `200`, `/parse` utiliza los pesos integrados). Establezca `data.enabled=true` y `data.existingClaim` para montar un PVC de Filestore o `ReadOnlyMany` de solo lectura en `/data`.
 
 ## Paso 1: Promover la imagen de aplicación por digest a Artifact Registry
 
@@ -29,14 +29,14 @@ Nunca reconstruya la imagen de aplicación para GCP Marketplace; copie directame
 
 ```sh
 export PARTNER_REGISTRY="us-docker.pkg.dev/<partner-project>/mailwoman-marketplace"
-export UPSTREAM_IMAGE="ghcr.io/sister-software/mailwoman:13.0.0"
+export UPSTREAM_IMAGE="ghcr.io/sister-software/mailwoman:13.1.0-distroless"
 
 # Resolve the immutable digest
 DIGEST=$(crane digest --platform linux/amd64 "${UPSTREAM_IMAGE}")
 
 # Copy by digest into Artifact Registry
 crane copy "ghcr.io/sister-software/mailwoman@${DIGEST}" \
-  "${PARTNER_REGISTRY}/mailwoman:13.0.0"
+  "${PARTNER_REGISTRY}/mailwoman:13.1.0-distroless"
 
 # Confirm digest parity and Container Analysis scan status
 gcloud artifacts docker images describe \
@@ -51,12 +51,12 @@ Confirme que Artifact Analysis informe cero CVE Critical/High corregibles antes 
 ```sh
 docker build \
   --platform linux/amd64 \
-  --build-arg CHART_VERSION=13.0.0 \
+  --build-arg CHART_VERSION=0.2.0 \
   -f gcp-marketplace/deployer/Dockerfile \
-  -t "${PARTNER_REGISTRY}/mailwoman/deployer:13.0.0" \
+  -t "${PARTNER_REGISTRY}/mailwoman/deployer:13.1.0" \
   gcp-marketplace
 
-docker push "${PARTNER_REGISTRY}/mailwoman/deployer:13.0.0"
+docker push "${PARTNER_REGISTRY}/mailwoman/deployer:13.1.0"
 ```
 
 ## Paso 3: Verificar con `mpdev`
@@ -66,7 +66,7 @@ Ejecute la herramienta de verificación de Google Cloud Marketplace (`mpdev`) en
 ```sh
 # Validate schema.yaml, annotations, and end-to-end deployment lifecycle
 mpdev verify \
-  --deployer="${PARTNER_REGISTRY}/mailwoman/deployer:13.0.0" \
+  --deployer="${PARTNER_REGISTRY}/mailwoman/deployer:13.1.0" \
   --parameters='{"name":"mailwoman-verify","namespace":"mailwoman-test","replicaCount":1}'
 ```
 
@@ -78,7 +78,7 @@ kubectl -n mailwoman-test create secret generic mailwoman-license \
   --from-literal=MAILWOMAN_LICENSE_KEY='mwl1.<payload>.<signature>'
 
 mpdev install \
-  --deployer="${PARTNER_REGISTRY}/mailwoman/deployer:13.0.0" \
+  --deployer="${PARTNER_REGISTRY}/mailwoman/deployer:13.1.0" \
   --parameters='{"name":"mailwoman-byol","namespace":"mailwoman-test","license.existingSecret":"mailwoman-license"}'
 ```
 

@@ -18,10 +18,10 @@
 
 ## 架构
 
-- **应用镜像**：`ghcr.io/sister-software/mailwoman:13.0.0`，通过不可变 SHA-256 摘要提升至合作伙伴的 Artifact Registry 仓库。
+- **应用镜像**：`ghcr.io/sister-software/mailwoman:13.1.0-distroless`，通过不可变 SHA-256 摘要提升至合作伙伴的 Artifact Registry 仓库。
 - **部署器镜像**：由 [`deployer/Dockerfile`](./deployer/Dockerfile) 构建，内置 OCI Helm Chart（`oci://ghcr.io/mailwoman/charts/mailwoman`）和 [`schema.yaml`](./schema.yaml)。
 - **许可模式**：默认免费遵循 AGPL-3.0-only，或通过 `license.existingSecret` 引用的现有 Kubernetes `Secret` 启用 BYOL 商业许可。不含 `ubbagent`、不调用 Google Service Control API、无遥测数据上报。
-- **存储**：默认以仅解析模式启动（`/health` 返回 `200`，`/parse` 使用内置权重）。设置 `gazetteer.enabled=true` 和 `gazetteer.existingClaim` 可在 `/data` 挂载只读 Filestore 或 `ReadOnlyMany` PVC。
+- **存储**：默认以仅解析模式启动（`/health` 返回 `200`，`/parse` 使用内置权重）。设置 `data.enabled=true` 和 `data.existingClaim` 可在 `/data` 挂载只读 Filestore 或 `ReadOnlyMany` PVC。
 
 ## 步骤 1：按摘要将应用镜像提升至 Artifact Registry
 
@@ -29,14 +29,14 @@
 
 ```sh
 export PARTNER_REGISTRY="us-docker.pkg.dev/<partner-project>/mailwoman-marketplace"
-export UPSTREAM_IMAGE="ghcr.io/sister-software/mailwoman:13.0.0"
+export UPSTREAM_IMAGE="ghcr.io/sister-software/mailwoman:13.1.0-distroless"
 
 # Resolve the immutable digest
 DIGEST=$(crane digest --platform linux/amd64 "${UPSTREAM_IMAGE}")
 
 # Copy by digest into Artifact Registry
 crane copy "ghcr.io/sister-software/mailwoman@${DIGEST}" \
-  "${PARTNER_REGISTRY}/mailwoman:13.0.0"
+  "${PARTNER_REGISTRY}/mailwoman:13.1.0-distroless"
 
 # Confirm digest parity and Container Analysis scan status
 gcloud artifacts docker images describe \
@@ -51,12 +51,12 @@ gcloud artifacts docker images describe \
 ```sh
 docker build \
   --platform linux/amd64 \
-  --build-arg CHART_VERSION=13.0.0 \
+  --build-arg CHART_VERSION=0.2.0 \
   -f gcp-marketplace/deployer/Dockerfile \
-  -t "${PARTNER_REGISTRY}/mailwoman/deployer:13.0.0" \
+  -t "${PARTNER_REGISTRY}/mailwoman/deployer:13.1.0" \
   gcp-marketplace
 
-docker push "${PARTNER_REGISTRY}/mailwoman/deployer:13.0.0"
+docker push "${PARTNER_REGISTRY}/mailwoman/deployer:13.1.0"
 ```
 
 ## 步骤 3：使用 `mpdev` 验证
@@ -66,7 +66,7 @@ docker push "${PARTNER_REGISTRY}/mailwoman/deployer:13.0.0"
 ```sh
 # Validate schema.yaml, annotations, and end-to-end deployment lifecycle
 mpdev verify \
-  --deployer="${PARTNER_REGISTRY}/mailwoman/deployer:13.0.0" \
+  --deployer="${PARTNER_REGISTRY}/mailwoman/deployer:13.1.0" \
   --parameters='{"name":"mailwoman-verify","namespace":"mailwoman-test","replicaCount":1}'
 ```
 
@@ -78,7 +78,7 @@ kubectl -n mailwoman-test create secret generic mailwoman-license \
   --from-literal=MAILWOMAN_LICENSE_KEY='mwl1.<payload>.<signature>'
 
 mpdev install \
-  --deployer="${PARTNER_REGISTRY}/mailwoman/deployer:13.0.0" \
+  --deployer="${PARTNER_REGISTRY}/mailwoman/deployer:13.1.0" \
   --parameters='{"name":"mailwoman-byol","namespace":"mailwoman-test","license.existingSecret":"mailwoman-license"}'
 ```
 

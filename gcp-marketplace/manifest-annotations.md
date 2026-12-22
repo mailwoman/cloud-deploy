@@ -21,7 +21,7 @@ metadata:
 spec:
   descriptor:
     type: Mailwoman
-    version: "13.0.0"
+    version: "13.1.0"
     description: >-
       Offline postal-address parsing and geocoding API with bundled neural
       weights and optional read-only /data gazetteer mount.
@@ -49,7 +49,7 @@ Replace `services/mailwoman-byol.endpoints.sister-software-public.cloud.goog` wi
 
 Apply the following pod template settings in the Helm chart values (enforced by default in the Mailwoman chart):
 
-- `runAsNonRoot: true`, `runAsUser: 1000`, `runAsGroup: 1000`
+- `runAsNonRoot: true`, `runAsUser: 65532`, `runAsGroup: 65532`
 - `readOnlyRootFilesystem: true` with an `emptyDir` volume mounted at `/tmp`
 - `allowPrivilegeEscalation: false` and `capabilities.drop: ["ALL"]`
 - `seccompProfile.type: RuntimeDefault`

@@ -2,8 +2,8 @@
 # Reference: https://learn.microsoft.com/en-us/azure/marketplace/azure-container-package-app
 applicationName: mailwoman
 publisher: sistersoftware
-version: 13.0.0
-helmChart: ./charts/mailwoman-13.0.0.tgz
+version: 13.1.0
+helmChart: ./charts/mailwoman-0.2.0.tgz
 clusterArmTemplate: ./mainTemplate.json
 uiDefinition: ./createUIDefinition.json
 registryServer: mailwomanmarketplace.azurecr.io
@@ -12,13 +12,13 @@ plan:
   name: mailwoman-byol
   product: mailwoman
   publisher: sistersoftware
-  version: 13.0.0
+  version: 13.1.0
 images:
   - name: mailwoman
-    image: mailwomanmarketplace.azurecr.io/mailwoman/mailwoman:13.0.0
+    image: mailwomanmarketplace.azurecr.io/mailwoman/mailwoman:13.1.0-distroless
     registry: mailwomanmarketplace.azurecr.io
     repository: mailwoman/mailwoman
-    tag: 13.0.0
+    tag: 13.1.0-distroless
 # BYOL offline mwl1 license verification — zero Azure Marketplace Metering Service SDK.
 metering:
   enabled: false

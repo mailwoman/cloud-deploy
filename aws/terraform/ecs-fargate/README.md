@@ -1,6 +1,6 @@
 # Mailwoman ECS Fargate Terraform Module (AWS Service Catalog Ready)
 
-Deploys the hardened Mailwoman HTTP and OGC API container (`ghcr.io/sister-software/mailwoman:13.0.0`, overridable for Amazon ECR) on Amazon ECS Fargate. Package this directory as a `.tar.gz` artifact to publish it directly as an AWS Service Catalog `TERRAFORM_OPEN_SOURCE` or `TERRAFORM_CLOUD` product.
+Deploys the hardened Mailwoman HTTP and OGC API container (`ghcr.io/sister-software/mailwoman:13.1.0-distroless`, overridable for Amazon ECR) on Amazon ECS Fargate. Package this directory as a `.tar.gz` artifact to publish it directly as an AWS Service Catalog `TERRAFORM_OPEN_SOURCE` or `TERRAFORM_CLOUD` product.
 
 ## Security and Runtime Defaults
 

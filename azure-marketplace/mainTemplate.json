@@ -27,7 +27,7 @@
     },
     "extensionVersion": {
       "type": "string",
-      "defaultValue": "13.0.0",
+      "defaultValue": "13.1.0-distroless",
       "metadata": {
         "description": "Version of the Mailwoman AKS extension package."
       }
@@ -128,14 +128,15 @@
       "env.MAILWOMAN_DATA_ROOT": "/data",
       "env.MAILWOMAN_BATCH_MAX": "[string(parameters('batchMax'))]",
       "podSecurityContext.runAsNonRoot": "true",
-      "podSecurityContext.runAsUser": "1000",
-      "podSecurityContext.runAsGroup": "1000",
+      "podSecurityContext.runAsUser": "65532",
+      "podSecurityContext.runAsGroup": "65532",
+      "podSecurityContext.fsGroup": "65532",
       "securityContext.readOnlyRootFilesystem": "true",
       "securityContext.allowPrivilegeEscalation": "false",
-      "gazetteer.enabled": "[toLower(string(parameters('enableGazetteerPvc')))]",
-      "gazetteer.readOnly": "true"
+      "data.enabled": "[toLower(string(parameters('enableGazetteerPvc')))]",
+      "data.readOnly": "true"
     },
-    "gazetteerConfig": "[if(parameters('enableGazetteerPvc'), createObject('gazetteer.existingClaim', parameters('gazetteerPvcName'), 'env.MAILWOMAN_CANDIDATE_DB', parameters('candidateDbPath')), createObject())]",
+    "gazetteerConfig": "[if(parameters('enableGazetteerPvc'), createObject('data.existingClaim', parameters('gazetteerPvcName'), 'env.MAILWOMAN_CANDIDATE_DB', parameters('candidateDbPath')), createObject())]",
     "licenseConfig": "[if(not(empty(parameters('licenseKeySecretName'))), createObject('license.existingSecret', parameters('licenseKeySecretName'), 'license.secretKey', parameters('licenseKeySecretKey')), createObject())]",
     "mergedConfigurationSettings": "[union(variables('baseConfig'), variables('gazetteerConfig'), variables('licenseConfig'))]"
   },

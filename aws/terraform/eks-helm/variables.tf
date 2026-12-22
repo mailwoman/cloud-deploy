@@ -30,7 +30,7 @@ variable "chart_name" {
 
 variable "chart_version" {
   type        = string
-  default     = "13.0.0"
+  default     = "0.2.0"
   description = "Mailwoman Helm chart version to install."
 }
 
@@ -42,7 +42,7 @@ variable "image_repository" {
 
 variable "image_tag" {
   type        = string
-  default     = "13.0.0"
+  default     = "13.1.0-distroless"
   description = "Container image tag override."
 }
 

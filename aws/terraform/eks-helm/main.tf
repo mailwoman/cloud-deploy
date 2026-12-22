@@ -43,9 +43,9 @@ locals {
 
     podSecurityContext = {
       runAsNonRoot = true
-      runAsUser    = 1000
-      runAsGroup   = 1000
-      fsGroup      = 1000
+      runAsUser    = 65532
+      runAsGroup   = 65532
+      fsGroup      = 65532
       seccompProfile = {
         type = "RuntimeDefault"
       }
@@ -70,7 +70,7 @@ locals {
       } : {}
     )
 
-    gazetteer = {
+    data = {
       enabled       = local.use_efs
       existingClaim = local.use_efs ? kubernetes_persistent_volume_claim_v1.gazetteer[0].metadata[0].name : ""
       mountPath     = "/data"

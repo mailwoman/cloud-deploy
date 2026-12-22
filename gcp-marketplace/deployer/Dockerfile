@@ -9,7 +9,7 @@
 # egress and zero ubbagent / Service Control metering sidecars.
 
 ARG CHART_REGISTRY=oci://ghcr.io/mailwoman/charts/mailwoman
-ARG CHART_VERSION=13.0.0
+ARG CHART_VERSION=0.2.0
 ARG DEPLOYER_BASE=gcr.io/cloud-marketplace-tools/k8s/deployer_helm:0.12.2
 
 FROM alpine/helm:3.17.3 AS chart-fetch

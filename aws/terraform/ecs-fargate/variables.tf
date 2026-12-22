@@ -11,7 +11,7 @@ variable "name_prefix" {
 
 variable "image_uri" {
   type        = string
-  default     = "ghcr.io/sister-software/mailwoman:13.0.0"
+  default     = "ghcr.io/sister-software/mailwoman:13.1.0-distroless"
   description = "Container image URI. Override with a digest-pinned Amazon ECR or AWS Marketplace ECR image URI for private or air-gapped deployments."
 }
 

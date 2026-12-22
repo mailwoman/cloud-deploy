@@ -16,9 +16,9 @@ module "mailwoman_eks" {
 
   release_name     = "mailwoman"
   namespace        = "mailwoman"
-  chart_version    = "13.0.0"
+  chart_version    = "0.2.0"
   image_repository = "123456789012.dkr.ecr.us-east-1.amazonaws.com/mailwoman"
-  image_tag        = "13.0.0"
+  image_tag        = "13.1.0-distroless"
   replica_count    = 2
 
   # Optional: read-only EFS CSI volume for /data/wof/candidate.db

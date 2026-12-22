@@ -18,10 +18,10 @@
 
 ## アーキテクチャ
 
-- **アプリケーションイメージ**: `ghcr.io/sister-software/mailwoman:13.0.0` をイミュータブルな SHA-256 ダイジェストでパートナーの Artifact Registry リポジトリへ昇格します。
+- **アプリケーションイメージ**: `ghcr.io/sister-software/mailwoman:13.1.0-distroless` をイミュータブルな SHA-256 ダイジェストでパートナーの Artifact Registry リポジトリへ昇格します。
 - **デプロイヤーイメージ**: [`deployer/Dockerfile`](./deployer/Dockerfile) からビルドし、OCI Helm チャート（`oci://ghcr.io/mailwoman/charts/mailwoman`）と [`schema.yaml`](./schema.yaml) を同梱します。
 - **ライセンス**: デフォルトでは AGPL-3.0-only の下で無料、または `license.existingSecret` で参照する既存の Kubernetes `Secret` 経由で BYOL 商用ライセンスを適用します。`ubbagent`、Google Service Control API 呼び出し、テレメトリはいずれも含みません。
-- **ストレージ**: デフォルトでパース専用モードとして起動します（`/health` は `200` を返し、`/parse` は同梱の重みを使用します）。`/data` に読み取り専用の Filestore または `ReadOnlyMany` PVC をマウントするには、`gazetteer.enabled=true` と `gazetteer.existingClaim` を設定します。
+- **ストレージ**: デフォルトでパース専用モードとして起動します（`/health` は `200` を返し、`/parse` は同梱の重みを使用します）。`/data` に読み取り専用の Filestore または `ReadOnlyMany` PVC をマウントするには、`data.enabled=true` と `data.existingClaim` を設定します。
 
 ## ステップ 1: アプリケーションイメージをダイジェストで Artifact Registry に昇格する
 
@@ -29,14 +29,14 @@ GCP Marketplace 向けにアプリケーションイメージを再ビルドし�
 
 ```sh
 export PARTNER_REGISTRY="us-docker.pkg.dev/<partner-project>/mailwoman-marketplace"
-export UPSTREAM_IMAGE="ghcr.io/sister-software/mailwoman:13.0.0"
+export UPSTREAM_IMAGE="ghcr.io/sister-software/mailwoman:13.1.0-distroless"
 
 # Resolve the immutable digest
 DIGEST=$(crane digest --platform linux/amd64 "${UPSTREAM_IMAGE}")
 
 # Copy by digest into Artifact Registry
 crane copy "ghcr.io/sister-software/mailwoman@${DIGEST}" \
-  "${PARTNER_REGISTRY}/mailwoman:13.0.0"
+  "${PARTNER_REGISTRY}/mailwoman:13.1.0-distroless"
 
 # Confirm digest parity and Container Analysis scan status
 gcloud artifacts docker images describe \
@@ -51,12 +51,12 @@ gcloud artifacts docker images describe \
 ```sh
 docker build \
   --platform linux/amd64 \
-  --build-arg CHART_VERSION=13.0.0 \
+  --build-arg CHART_VERSION=0.2.0 \
   -f gcp-marketplace/deployer/Dockerfile \
-  -t "${PARTNER_REGISTRY}/mailwoman/deployer:13.0.0" \
+  -t "${PARTNER_REGISTRY}/mailwoman/deployer:13.1.0" \
   gcp-marketplace
 
-docker push "${PARTNER_REGISTRY}/mailwoman/deployer:13.0.0"
+docker push "${PARTNER_REGISTRY}/mailwoman/deployer:13.1.0"
 ```
 
 ## ステップ 3: `mpdev` による検証
@@ -66,7 +66,7 @@ Application CRD がインストールされたクリーンなテスト用 GKE �
 ```sh
 # Validate schema.yaml, annotations, and end-to-end deployment lifecycle
 mpdev verify \
-  --deployer="${PARTNER_REGISTRY}/mailwoman/deployer:13.0.0" \
+  --deployer="${PARTNER_REGISTRY}/mailwoman/deployer:13.1.0" \
   --parameters='{"name":"mailwoman-verify","namespace":"mailwoman-test","replicaCount":1}'
 ```
 
@@ -78,7 +78,7 @@ kubectl -n mailwoman-test create secret generic mailwoman-license \
   --from-literal=MAILWOMAN_LICENSE_KEY='mwl1.<payload>.<signature>'
 
 mpdev install \
-  --deployer="${PARTNER_REGISTRY}/mailwoman/deployer:13.0.0" \
+  --deployer="${PARTNER_REGISTRY}/mailwoman/deployer:13.1.0" \
   --parameters='{"name":"mailwoman-byol","namespace":"mailwoman-test","license.existingSecret":"mailwoman-license"}'
 ```
 

@@ -30,7 +30,8 @@
 
 ```sh
 export ACR_NAME="mailwomanmarketplace"
-export VERSION="13.0.0"
+export VERSION="13.1.0-distroless"
+export CHART_VERSION="0.2.0"
 
 # Resolve upstream linux/amd64 digest
 DIGEST=$(crane digest --platform linux/amd64 "ghcr.io/sister-software/mailwoman:${VERSION}")
@@ -44,7 +45,7 @@ az acr import \
 # Pull the matching OCI Helm chart locally for CNAB bundling
 mkdir -p azure-marketplace/charts
 helm pull oci://ghcr.io/mailwoman/charts/mailwoman \
-  --version "${VERSION}" \
+  --version "${CHART_VERSION}" \
   --destination azure-marketplace/charts
 ```
 

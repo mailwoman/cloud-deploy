@@ -18,10 +18,10 @@
 
 ## 아키텍처
 
-- **애플리케이션 이미지**: `ghcr.io/sister-software/mailwoman:13.0.0`을 불변 SHA-256 다이제스트로 파트너 Artifact Registry 저장소에 승격합니다.
+- **애플리케이션 이미지**: `ghcr.io/sister-software/mailwoman:13.1.0-distroless`을 불변 SHA-256 다이제스트로 파트너 Artifact Registry 저장소에 승격합니다.
 - **배포기(Deployer) 이미지**: [`deployer/Dockerfile`](./deployer/Dockerfile)에서 빌드하며 OCI Helm 차트(`oci://ghcr.io/mailwoman/charts/mailwoman`)와 [`schema.yaml`](./schema.yaml)을 내장합니다.
 - **라이선스**: 기본적으로 AGPL-3.0-only 하에서 무료이며, `license.existingSecret`으로 참조되는 기존 Kubernetes `Secret`을 통해 BYOL 상용 라이선스를 적용합니다. `ubbagent`, Google Service Control API 호출, 원격 측정(telemetry)이 전혀 없습니다.
-- **스토리지**: 기본적으로 파싱 전용 모드로 기동합니다(`/health`는 `200`을 반환하고 `/parse`는 내장 가중치를 사용합니다). `/data`에 읽기 전용 Filestore 또는 `ReadOnlyMany` PVC를 마운트하려면 `gazetteer.enabled=true`와 `gazetteer.existingClaim`을 설정하세요.
+- **스토리지**: 기본적으로 파싱 전용 모드로 기동합니다(`/health`는 `200`을 반환하고 `/parse`는 내장 가중치를 사용합니다). `/data`에 읽기 전용 Filestore 또는 `ReadOnlyMany` PVC를 마운트하려면 `data.enabled=true`와 `data.existingClaim`을 설정하세요.
 
 ## 1단계: 다이제스트로 애플리케이션 이미지를 Artifact Registry에 승격
 
@@ -29,14 +29,14 @@ GCP Marketplace용으로 애플리케이션 이미지를 절대 다시 빌드하
 
 ```sh
 export PARTNER_REGISTRY="us-docker.pkg.dev/<partner-project>/mailwoman-marketplace"
-export UPSTREAM_IMAGE="ghcr.io/sister-software/mailwoman:13.0.0"
+export UPSTREAM_IMAGE="ghcr.io/sister-software/mailwoman:13.1.0-distroless"
 
 # Resolve the immutable digest
 DIGEST=$(crane digest --platform linux/amd64 "${UPSTREAM_IMAGE}")
 
 # Copy by digest into Artifact Registry
 crane copy "ghcr.io/sister-software/mailwoman@${DIGEST}" \
-  "${PARTNER_REGISTRY}/mailwoman:13.0.0"
+  "${PARTNER_REGISTRY}/mailwoman:13.1.0-distroless"
 
 # Confirm digest parity and Container Analysis scan status
 gcloud artifacts docker images describe \
@@ -51,12 +51,12 @@ gcloud artifacts docker images describe \
 ```sh
 docker build \
   --platform linux/amd64 \
-  --build-arg CHART_VERSION=13.0.0 \
+  --build-arg CHART_VERSION=0.2.0 \
   -f gcp-marketplace/deployer/Dockerfile \
-  -t "${PARTNER_REGISTRY}/mailwoman/deployer:13.0.0" \
+  -t "${PARTNER_REGISTRY}/mailwoman/deployer:13.1.0" \
   gcp-marketplace
 
-docker push "${PARTNER_REGISTRY}/mailwoman/deployer:13.0.0"
+docker push "${PARTNER_REGISTRY}/mailwoman/deployer:13.1.0"
 ```
 
 ## 3단계: `mpdev`로 검증
@@ -66,7 +66,7 @@ Application CRD가 설치된 깨끗한 테스트 GKE 클러스터에 대해 Goog
 ```sh
 # Validate schema.yaml, annotations, and end-to-end deployment lifecycle
 mpdev verify \
-  --deployer="${PARTNER_REGISTRY}/mailwoman/deployer:13.0.0" \
+  --deployer="${PARTNER_REGISTRY}/mailwoman/deployer:13.1.0" \
   --parameters='{"name":"mailwoman-verify","namespace":"mailwoman-test","replicaCount":1}'
 ```
 
@@ -78,7 +78,7 @@ kubectl -n mailwoman-test create secret generic mailwoman-license \
   --from-literal=MAILWOMAN_LICENSE_KEY='mwl1.<payload>.<signature>'
 
 mpdev install \
-  --deployer="${PARTNER_REGISTRY}/mailwoman/deployer:13.0.0" \
+  --deployer="${PARTNER_REGISTRY}/mailwoman/deployer:13.1.0" \
   --parameters='{"name":"mailwoman-byol","namespace":"mailwoman-test","license.existingSecret":"mailwoman-license"}'
 ```
 

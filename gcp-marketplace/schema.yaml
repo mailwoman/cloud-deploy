@@ -1,13 +1,13 @@
 x-google-marketplace:
   schemaVersion: v2
   applicationApiVersion: v1beta1
-  publishedVersion: '13.0.0'
+  publishedVersion: '13.1.0'
   publishedVersionMetadata:
     releaseNote: >-
-      Mailwoman 13.0.0 GKE BYOL release. Hardened non-root HTTP and OGC API
-      with bundled neural address-parsing weights, optional read-only /data
-      gazetteer PVC, offline mwl1 Ed25519 license verification, zero metering
-      SDK, and zero outbound network egress.
+      Mailwoman 13.1.0 GKE BYOL release (zero-High-CVE Debian 13 distroless image).
+      Hardened non-root HTTP and OGC API with bundled neural address-parsing weights,
+      optional read-only /data gazetteer PVC, offline mwl1 Ed25519 license
+      verification, zero metering SDK, and zero outbound network egress.
     releaseTypes:
       - Feature
     recommended: true
@@ -40,7 +40,7 @@ properties:
     description: >-
       Artifact Registry digest-pinned Mailwoman image promoted by the GCP
       Marketplace publishing pipeline.
-    default: ghcr.io/sister-software/mailwoman:13.0.0
+    default: ghcr.io/sister-software/mailwoman:13.1.0-distroless
   replicaCount:
     type: integer
     title: Replicas
@@ -82,7 +82,19 @@ properties:
     type: string
     title: Memory Limit
     default: 4Gi
-  gazetteer.enabled:
+  podSecurityContext.runAsUser:
+    type: integer
+    title: Container UID
+    default: 65532
+  podSecurityContext.runAsGroup:
+    type: integer
+    title: Container GID
+    default: 65532
+  podSecurityContext.fsGroup:
+    type: integer
+    title: Volume fsGroup
+    default: 65532
+  data.enabled:
     type: boolean
     title: Mount Read-Only Gazetteer PVC (/data)
     description: >-
@@ -90,18 +102,18 @@ properties:
       with zero external gazetteer. Enable to mount an existing ReadOnlyMany or
       Filestore PVC at /data for /geocode and /batch routes.
     default: false
-  gazetteer.existingClaim:
+  data.existingClaim:
     type: string
     title: Existing Gazetteer PVC Name
     description: >-
       Name of an existing PersistentVolumeClaim in the target namespace holding
       the Mailwoman gazetteer (mounted read-only at /data).
     default: ''
-  gazetteer.candidateDbPath:
+  env.MAILWOMAN_CANDIDATE_DB:
     type: string
     title: Candidate Gazetteer Path
-    description: Container path for MAILWOMAN_CANDIDATE_DB when gazetteer.enabled is true.
-    default: /data/wof/candidate.db
+    description: Container path for MAILWOMAN_CANDIDATE_DB when data.enabled is true.
+    default: ''
   license.existingSecret:
     type: string
     title: BYOL License Kubernetes Secret Name (Optional)

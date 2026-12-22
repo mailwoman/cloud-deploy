@@ -20,10 +20,10 @@
 
 ## البنية المعمارية
 
-- **صورة التطبيق**: `ghcr.io/sister-software/mailwoman:13.0.0`، مُرقّاة بملخص SHA-256 غير قابل للتعديل إلى مستودع Artifact Registry الخاص بالشريك.
+- **صورة التطبيق**: `ghcr.io/sister-software/mailwoman:13.1.0-distroless`، مُرقّاة بملخص SHA-256 غير قابل للتعديل إلى مستودع Artifact Registry الخاص بالشريك.
 - **صورة النشر (Deployer)**: مبنية من [`deployer/Dockerfile`](./deployer/Dockerfile)، وتضمّن مخطط OCI Helm (`oci://ghcr.io/mailwoman/charts/mailwoman`) و[`schema.yaml`](./schema.yaml).
 - **الترخيص**: مجاني بترخيص AGPL-3.0-only افتراضيًا، أو ترخيص تجاري BYOL عبر Kubernetes `Secret` قائم يُشار إليه بواسطة `license.existingSecret`. لا يوجد `ubbagent`، ولا استدعاءات لـ Google Service Control API، ولا أي قياس عن بُعد (telemetry).
-- **التخزين**: يعمل بوضع التحليل فقط افتراضيًا (تُرجع `/health` الرمز `200`، وتستخدم `/parse` الأوزان المضمّنة). اضبط `gazetteer.enabled=true` و`gazetteer.existingClaim` لربط Filestore أو PVC من نوع `ReadOnlyMany` للقراءة فقط في `/data`.
+- **التخزين**: يعمل بوضع التحليل فقط افتراضيًا (تُرجع `/health` الرمز `200`، وتستخدم `/parse` الأوزان المضمّنة). اضبط `data.enabled=true` و`data.existingClaim` لربط Filestore أو PVC من نوع `ReadOnlyMany` للقراءة فقط في `/data`.
 
 ## الخطوة 1: ترقية صورة التطبيق حسب الملخص إلى Artifact Registry
 
@@ -31,14 +31,14 @@
 
 ```sh
 export PARTNER_REGISTRY="us-docker.pkg.dev/<partner-project>/mailwoman-marketplace"
-export UPSTREAM_IMAGE="ghcr.io/sister-software/mailwoman:13.0.0"
+export UPSTREAM_IMAGE="ghcr.io/sister-software/mailwoman:13.1.0-distroless"
 
 # Resolve the immutable digest
 DIGEST=$(crane digest --platform linux/amd64 "${UPSTREAM_IMAGE}")
 
 # Copy by digest into Artifact Registry
 crane copy "ghcr.io/sister-software/mailwoman@${DIGEST}" \
-  "${PARTNER_REGISTRY}/mailwoman:13.0.0"
+  "${PARTNER_REGISTRY}/mailwoman:13.1.0-distroless"
 
 # Confirm digest parity and Container Analysis scan status
 gcloud artifacts docker images describe \
@@ -53,12 +53,12 @@ gcloud artifacts docker images describe \
 ```sh
 docker build \
   --platform linux/amd64 \
-  --build-arg CHART_VERSION=13.0.0 \
+  --build-arg CHART_VERSION=0.2.0 \
   -f gcp-marketplace/deployer/Dockerfile \
-  -t "${PARTNER_REGISTRY}/mailwoman/deployer:13.0.0" \
+  -t "${PARTNER_REGISTRY}/mailwoman/deployer:13.1.0" \
   gcp-marketplace
 
-docker push "${PARTNER_REGISTRY}/mailwoman/deployer:13.0.0"
+docker push "${PARTNER_REGISTRY}/mailwoman/deployer:13.1.0"
 ```
 
 ## الخطوة 3: التحقق باستخدام `mpdev`
@@ -68,7 +68,7 @@ docker push "${PARTNER_REGISTRY}/mailwoman/deployer:13.0.0"
 ```sh
 # Validate schema.yaml, annotations, and end-to-end deployment lifecycle
 mpdev verify \
-  --deployer="${PARTNER_REGISTRY}/mailwoman/deployer:13.0.0" \
+  --deployer="${PARTNER_REGISTRY}/mailwoman/deployer:13.1.0" \
   --parameters='{"name":"mailwoman-verify","namespace":"mailwoman-test","replicaCount":1}'
 ```
 
@@ -80,7 +80,7 @@ kubectl -n mailwoman-test create secret generic mailwoman-license \
   --from-literal=MAILWOMAN_LICENSE_KEY='mwl1.<payload>.<signature>'
 
 mpdev install \
-  --deployer="${PARTNER_REGISTRY}/mailwoman/deployer:13.0.0" \
+  --deployer="${PARTNER_REGISTRY}/mailwoman/deployer:13.1.0" \
   --parameters='{"name":"mailwoman-byol","namespace":"mailwoman-test","license.existingSecret":"mailwoman-license"}'
 ```
 

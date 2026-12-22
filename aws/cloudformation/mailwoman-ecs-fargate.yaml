@@ -98,7 +98,7 @@ Metadata:
 Parameters:
   ImageUri:
     Type: String
-    Default: ghcr.io/sister-software/mailwoman:13.0.0
+    Default: ghcr.io/sister-software/mailwoman:13.1.0-distroless
     MinLength: 1
     Description: >-
       Container image URI. Override with an Amazon ECR or AWS Marketplace ECR
@@ -592,7 +592,7 @@ Resources:
         why: Hardened Fargate task running ghcr.io/sister-software/mailwoman non-root with immutable rootfs, /tmp ephemeral mount, optional EFS /data:ro, and optional Secrets Manager license key.
         must:
           - ReadonlyRootFilesystem stays true with writable /tmp bind volume.
-          - User 1000:1000 matches node user in node:24-slim base image; drop ALL Linux capabilities.
+          - User 65532:65532 matches nonroot user in distroless base image; drop ALL Linux capabilities.
           - MAILWOMAN_CANDIDATE_DB is set only when EFS is attached so parse-only mode boots cleanly with zero external gazetteer.
         mutable: change-with-constraints
     Properties:
@@ -625,7 +625,7 @@ Resources:
         - Name: mailwoman
           Image: !Ref ImageUri
           Essential: true
-          User: '1000:1000'
+          User: '65532:65532'
           ReadonlyRootFilesystem: true
           StopTimeout: 30
           LinuxParameters:
@@ -665,8 +665,10 @@ Resources:
             - !Ref AWS::NoValue
           HealthCheck:
             Command:
-              - CMD-SHELL
-              - node -e "fetch('http://127.0.0.1:9895/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+              - CMD
+              - /nodejs/bin/node
+              - -e
+              - fetch('http://127.0.0.1:9895/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))
             Interval: 30
             Timeout: 5
             Retries: 3

@@ -378,7 +378,7 @@ resource "aws_ecs_task_definition" "this" {
       name                   = "mailwoman"
       image                  = var.image_uri
       essential              = true
-      user                   = "1000:1000"
+      user                   = "65532:65532"
       readonlyRootFilesystem = true
       stopTimeout            = 30
       linuxParameters = {
@@ -398,8 +398,10 @@ resource "aws_ecs_task_definition" "this" {
       secrets     = local.container_secrets
       healthCheck = {
         command = [
-          "CMD-SHELL",
-          "node -e \"fetch('http://127.0.0.1:9895/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""
+          "CMD",
+          "/nodejs/bin/node",
+          "-e",
+          "fetch('http://127.0.0.1:9895/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
         ]
         interval    = 30
         timeout     = 5
