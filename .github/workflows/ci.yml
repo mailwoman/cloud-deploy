@@ -81,7 +81,7 @@ jobs:
       - name: Validate JSON files
         run: |
           set -euo pipefail
-          for f in azure-marketplace/mainTemplate.json azure-marketplace/createUIDefinition.json; do
+          for f in azure-marketplace/mainTemplate.json azure-marketplace/createUIDefinition.json portainer/templates.json; do
             echo "Checking JSON: ${f}"
             jq empty "${f}"
           done
@@ -101,24 +101,55 @@ jobs:
           missing = ui_outputs - arm_params
           assert not missing, f"createUIDefinition outputs missing from mainTemplate parameters: {missing}"
           print(f"Verified ARM + CreateUiDefinition parameter alignment ({len(ui_outputs)} mapped outputs).")
+
+          with open("portainer/templates.json", encoding="utf-8") as fh:
+              portainer = json.load(fh)
+          assert portainer.get("version") == "3", "Portainer template must declare version '3'"
+          templates = portainer.get("templates")
+          assert isinstance(templates, list) and len(templates) >= 1
+          tpl = templates[0]
+          for key in ("type", "title", "description", "image"):
+              assert key in tpl and tpl[key], f"Missing required Portainer template field: {key}"
+          assert tpl["type"] == 1
+          print(f"Verified Portainer v3 template ({len(templates)} entry).")
           PY
 
-      - name: Validate YAML files
+      - name: Validate YAML and TOML files
         run: |
           python - <<'PY'
+          import tomllib
           import yaml
 
           strict_yaml_files = [
               "gcp-marketplace/schema.yaml",
               "azure-marketplace/manifest.yaml",
               "aws-marketplace/ecr-promote.yml",
+              ".github/workflows/ecr-promote.yml",
               ".github/workflows/ci.yml",
+              "render.yaml",
           ]
           for path in strict_yaml_files:
               with open(path, encoding="utf-8") as fh:
                   data = yaml.safe_load(fh)
               assert isinstance(data, dict), f"{path} did not parse to a mapping"
               print(f"OK (strict YAML): {path}")
+
+          with open("render.yaml", encoding="utf-8") as fh:
+              render = yaml.safe_load(fh)
+          services = render.get("services")
+          assert isinstance(services, list) and len(services) >= 1
+          svc = services[0]
+          assert svc["type"] == "web" and svc["runtime"] == "image"
+          assert isinstance(svc.get("image"), dict) and svc["image"].get("url")
+          assert svc.get("healthCheckPath") == "/health"
+          print(f"OK (Render Blueprint): render.yaml ({svc['image']['url']})")
+
+          with open("fly/fly.toml", "rb") as fh:
+              fly = tomllib.load(fh)
+          assert fly.get("build", {}).get("image"), "fly.toml missing build.image"
+          assert fly.get("http_service", {}).get("internal_port") == 9895
+          assert fly.get("mounts", {}).get("destination") == "/data"
+          print(f"OK (Fly.io TOML): fly/fly.toml ({fly['build']['image']})")
 
           class CfnLoader(yaml.SafeLoader):
               pass

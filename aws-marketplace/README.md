@@ -56,4 +56,4 @@ Any future paid AWS/GCP/Azure Marketplace offer that requires cloud-native licen
 
 ## Image Promotion Workflow
 
-[`ecr-promote.yml`](./ecr-promote.yml) provides a ready-to-adapt GitHub Actions workflow template (using OIDC and SHA-pinned actions) that copies an immutable digest of `ghcr.io/sister-software/mailwoman` into AWS Marketplace ECR without rebuilding layers. Submitting the promoted digest in AWS Marketplace Management Portal remains an explicit operator approval step.
+[`.github/workflows/ecr-promote.yml`](../.github/workflows/ecr-promote.yml) (mirrored as a reference template in [`ecr-promote.yml`](./ecr-promote.yml)) provides a runnable GitHub Actions `workflow_dispatch` workflow (using OIDC and SHA-pinned actions) that copies an immutable digest of `ghcr.io/sister-software/mailwoman` into AWS Marketplace ECR without rebuilding layers. Submitting the promoted digest in AWS Marketplace Management Portal remains an explicit operator approval step.

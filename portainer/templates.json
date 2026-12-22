@@ -1,0 +1,62 @@
+{
+  "version": "3",
+  "templates": [
+    {
+      "id": 1,
+      "type": 1,
+      "title": "Mailwoman",
+      "name": "mailwoman",
+      "description": "Self-hosted neural postal-address parser, geocoder, and OGC API server (distroless image). Boots parse-only with bundled neural weights; mount a gazetteer at /data to enable geocoding.",
+      "note": "Listens on port 9895 (/health, /parse, /parse/batch, OGC API Common/Search/DGGS). Mount a gazetteer SQLite database into /data and set MAILWOMAN_CANDIDATE_DB=/data/wof/candidate.db to enable /geocode and /batch.",
+      "categories": [
+        "Geocoding",
+        "API",
+        "GIS"
+      ],
+      "platform": "linux",
+      "logo": "https://mailwoman.post/img/mailwoman-seal-magenta.svg",
+      "image": "ghcr.io/sister-software/mailwoman:13.1.0-distroless",
+      "restart_policy": "unless-stopped",
+      "ports": [
+        "9895:9895/tcp"
+      ],
+      "volumes": [
+        {
+          "container": "/data"
+        }
+      ],
+      "env": [
+        {
+          "name": "NODE_ENV",
+          "label": "Node Environment",
+          "default": "production",
+          "preset": true
+        },
+        {
+          "name": "MAILWOMAN_DATA_ROOT",
+          "label": "Data Root",
+          "description": "Container mount path for optional gazetteer databases.",
+          "default": "/data"
+        },
+        {
+          "name": "MAILWOMAN_BATCH_MAX",
+          "label": "Max Batch Size",
+          "description": "Maximum number of addresses accepted per /parse/batch or /batch request.",
+          "default": "1000"
+        },
+        {
+          "name": "MAILWOMAN_CANDIDATE_DB",
+          "label": "Candidate Gazetteer DB Path (Optional)",
+          "description": "Optional path inside /data (for example /data/wof/candidate.db) to enable /geocode and /batch.",
+          "default": ""
+        },
+        {
+          "name": "MAILWOMAN_LICENSE_KEY",
+          "label": "Commercial License Key (Optional)",
+          "description": "Optional offline Ed25519 mwl1 token for commercial use outside AGPL-3.0-only.",
+          "default": ""
+        }
+      ]
+    }
+  ]
+}

@@ -1,9 +1,11 @@
-# Template workflow for promoting a verified Mailwoman container digest from GHCR
-# to AWS Marketplace ECR (or a private organization ECR) via GitHub OIDC.
+# Reference copy of the active workflow at .github/workflows/ecr-promote.yml.
+# Promotes a verified Mailwoman container digest from GHCR to AWS Marketplace ECR
+# (or a private organization ECR) via GitHub OIDC without rebuilding layers.
 #
-# Copy into .github/workflows/ecr-promote.yml and configure repository secrets/vars:
-#   vars.AWS_REGION             (default: us-east-1 for AWS Marketplace ECR)
-#   vars.AWS_ECR_REPOSITORY     (for example: 709825985650.dkr.ecr.us-east-1.amazonaws.com/sister-software/mailwoman)
+# Configure repository variables and secrets before running with dry_run=false:
+#   vars.AWS_REGION              (default: us-east-1 for AWS Marketplace ECR)
+#   vars.AWS_ECR_REGISTRY_ID     (AWS account ID owning the target ECR registry)
+#   vars.AWS_ECR_REPOSITORY      (for example: 709825985650.dkr.ecr.us-east-1.amazonaws.com/sister-software/mailwoman)
 #   secrets.AWS_PROMOTE_ROLE_ARN (IAM role trusting this repository via GitHub OIDC)
 
 name: Promote Image Digest to AWS ECR
@@ -32,6 +34,7 @@ on:
 permissions:
   id-token: write
   contents: read
+  packages: read
 
 jobs:
   promote:

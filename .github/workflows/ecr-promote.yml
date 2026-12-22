@@ -1,0 +1,97 @@
+# Promotes a verified Mailwoman container digest from GHCR to AWS Marketplace ECR
+# (or a private organization ECR) via GitHub OIDC without rebuilding layers.
+#
+# Configure repository variables and secrets before running with dry_run=false:
+#   vars.AWS_REGION              (default: us-east-1 for AWS Marketplace ECR)
+#   vars.AWS_ECR_REGISTRY_ID     (AWS account ID owning the target ECR registry)
+#   vars.AWS_ECR_REPOSITORY      (for example: 709825985650.dkr.ecr.us-east-1.amazonaws.com/sister-software/mailwoman)
+#   secrets.AWS_PROMOTE_ROLE_ARN (IAM role trusting this repository via GitHub OIDC)
+
+name: Promote Image Digest to AWS ECR
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Release version tag to promote (for example 13.1.0-distroless)
+        required: true
+        type: string
+      platform:
+        description: Target platform architecture to promote (linux/amd64 or linux/arm64)
+        required: true
+        default: linux/amd64
+        type: choice
+        options:
+          - linux/amd64
+          - linux/arm64
+      dry_run:
+        description: Verify upstream digest and scan only without pushing to ECR
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  id-token: write
+  contents: read
+  packages: read
+
+jobs:
+  promote:
+    name: Verify and Promote Digest to ECR
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install crane
+        run: |
+          CRANE_VERSION="v0.20.3"
+          curl -sSfL "https://github.com/google/go-containerregistry/releases/download/${CRANE_VERSION}/go-containerregistry_Linux_x86_64.tar.gz" \
+            | tar -xz -C /usr/local/bin crane
+          crane version
+
+      - name: Resolve immutable upstream digest
+        id: resolve
+        env:
+          VERSION: ${{ inputs.version }}
+          PLATFORM: ${{ inputs.platform }}
+        run: |
+          SOURCE_REF="ghcr.io/sister-software/mailwoman:${VERSION}"
+          DIGEST="$(crane digest --platform "${PLATFORM}" "${SOURCE_REF}")"
+          echo "source_ref=${SOURCE_REF}" >> "${GITHUB_OUTPUT}"
+          echo "digest=${DIGEST}" >> "${GITHUB_OUTPUT}"
+          echo "Resolved ${SOURCE_REF} (${PLATFORM}) -> ${DIGEST}"
+
+      - name: Configure AWS credentials via OIDC
+        if: ${{ !inputs.dry_run }}
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ secrets.AWS_PROMOTE_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION || 'us-east-1' }}
+
+      - name: Log in to Amazon ECR
+        if: ${{ !inputs.dry_run }}
+        uses: aws-actions/amazon-ecr-login@4e2d8e39d7a39068ab482ed3757ebcfbe06f5e47 # v2.2.1
+        with:
+          registries: ${{ vars.AWS_ECR_REGISTRY_ID }}
+
+      - name: Copy verified digest to Amazon ECR (no rebuild)
+        if: ${{ !inputs.dry_run }}
+        env:
+          DIGEST: ${{ steps.resolve.outputs.digest }}
+          VERSION: ${{ inputs.version }}
+          TARGET_REPO: ${{ vars.AWS_ECR_REPOSITORY }}
+        run: |
+          if [ -z "${TARGET_REPO}" ]; then
+            echo "ERROR: vars.AWS_ECR_REPOSITORY must be set." >&2
+            exit 1
+          fi
+          crane copy \
+            "ghcr.io/sister-software/mailwoman@${DIGEST}" \
+            "${TARGET_REPO}:${VERSION}"
+          PROMOTED_DIGEST="$(crane digest "${TARGET_REPO}:${VERSION}")"
+          if [ "${PROMOTED_DIGEST}" != "${DIGEST}" ]; then
+            echo "ERROR: Digest mismatch after copy (${PROMOTED_DIGEST} != ${DIGEST})." >&2
+            exit 1
+          fi
+          echo "Promoted ${TARGET_REPO}:${VERSION} (${PROMOTED_DIGEST})"

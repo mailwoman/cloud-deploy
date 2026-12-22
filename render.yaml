@@ -1,0 +1,36 @@
+# Render Blueprint for Mailwoman (https://render.com/docs/blueprint-spec)
+#
+# Deploys the hardened distroless Mailwoman HTTP and OGC API container on port 9895.
+# Boots parse-only with bundled neural weights (/health, /parse, /parse/batch).
+# To enable /geocode and /batch, attach a persistent disk at /data with a WOF
+# candidate gazetteer database and set MAILWOMAN_CANDIDATE_DB=/data/wof/candidate.db.
+
+services:
+  - type: web
+    name: mailwoman
+    runtime: image
+    plan: starter
+    region: oregon
+    image:
+      url: ghcr.io/sister-software/mailwoman:13.1.0-distroless
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: "9895"
+      - key: MAILWOMAN_DATA_ROOT
+        value: /data
+      - key: MAILWOMAN_BATCH_MAX
+        value: "1000"
+      # Optional: uncomment to enable geocoding once a gazetteer DB is mounted on /data.
+      # - key: MAILWOMAN_CANDIDATE_DB
+      #   value: /data/wof/candidate.db
+      # Optional: uncomment to prompt for an offline Ed25519 mwl1 commercial license key.
+      # - key: MAILWOMAN_LICENSE_KEY
+      #   sync: false
+    # Optional persistent disk for gazetteer storage (available on paid Render plans).
+    # disk:
+    #   name: mailwoman-data
+    #   mountPath: /data
+    #   sizeGB: 10

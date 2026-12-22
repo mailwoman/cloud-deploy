@@ -35,6 +35,30 @@ Every deployment artifact in this repository enforces the same hardened defaults
 | [`aws-marketplace/`](./aws-marketplace) | AWS Marketplace & Service Catalog | Runbook + OIDC ECR Promotion Workflow | Free AGPL EKS/ECS listing architecture (noting March 1, 2026 EKS Quick Launch discontinuation and 90-day BYOL rule), Service Catalog integration, and Phase 5c paid private-offer separation. |
 | [`gcp-marketplace/`](./gcp-marketplace) | Google Cloud Marketplace (GKE BYOL) | `schema.yaml` + Helm Deployer Dockerfile | Offline BYOL packaging (`mpdev` verification, `com.googleapis.cloudmarketplace.product.service.name` annotations, Artifact Registry digest promotion, zero `ubbagent`). |
 | [`azure-marketplace/`](./azure-marketplace) | Azure Marketplace (AKS BYOL) | CNAB `manifest.yaml` + ARM + Portal UI | AKS cluster extension packaging (`cpa buildbundle`, `Secret` license reference, optional `/data` PVC, ACR staging, Defender `CVSS >= 7.0` scan gate). |
+| [`render.yaml`](./render.yaml) | Render | Render Blueprint (`runtime: image`) | 1-click web service deploying `ghcr.io/sister-software/mailwoman:13.1.0-distroless` on port `9895` with `/health` check and optional `/data` persistent disk. |
+| [`fly/`](./fly) | Fly.io | `fly.toml` + Launch Guide | Fly Machines template deploying `ghcr.io/sister-software/mailwoman:13.1.0-distroless` on internal port `9895` with `/health` checks and `/data` volume mount. |
+| [`portainer/templates.json`](./portainer/templates.json) | Portainer | App Templates v3 JSON | Single-container Portainer App Template deploying `ghcr.io/sister-software/mailwoman:13.1.0-distroless` on port `9895` with `/data` volume and runtime env vars. |
+| [`.github/workflows/ecr-promote.yml`](./.github/workflows/ecr-promote.yml) | GitHub Actions -> Amazon ECR | `workflow_dispatch` + OIDC + `crane` | Active manual workflow that resolves and copies an immutable GHCR digest to AWS Marketplace or private ECR without rebuilding layers. |
+
+## 1-Click Cloud Deployments
+
+### Render
+
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/mailwoman/cloud-deploy)
+
+Deploys [`render.yaml`](./render.yaml) directly from this repository using `ghcr.io/sister-software/mailwoman:13.1.0-distroless` on port `9895` with `/health` verification.
+
+### Fly.io
+
+Follow [`fly/README.md`](./fly/README.md) to launch [`fly/fly.toml`](./fly/fly.toml) with `fly launch --copy-config --no-deploy`, a `/data` volume, and `fly deploy`.
+
+### Portainer
+
+In Portainer, open **Settings -> App Templates** and point the custom template URL to:
+
+```text
+https://raw.githubusercontent.com/mailwoman/cloud-deploy/main/portainer/templates.json
+```
 
 ## Validation (CI)
 
@@ -42,8 +66,8 @@ Every deployment artifact in this repository enforces the same hardened defaults
 
 - **CloudFormation**: `cfn-lint` over `aws/cloudformation/mailwoman-ecs-fargate.yaml`.
 - **Terraform**: `terraform fmt -check -recursive`, `terraform init -backend=false`, and `terraform validate` on both `aws/terraform/ecs-fargate` and `aws/terraform/eks-helm`.
-- **JSON**: `jq` syntax and ARM / CreateUiDefinition structural checks on `azure-marketplace/mainTemplate.json` and `azure-marketplace/createUIDefinition.json`.
-- **YAML**: Strict YAML parsing across `gcp-marketplace/schema.yaml`, `azure-marketplace/manifest.yaml`, `aws/cloudformation/mailwoman-ecs-fargate.yaml` (with CloudFormation intrinsic tags), `aws-marketplace/ecr-promote.yml`, and `.github/workflows/ci.yml`.
+- **JSON**: `jq` syntax and structural checks on `azure-marketplace/mainTemplate.json`, `azure-marketplace/createUIDefinition.json`, and `portainer/templates.json` (Portainer v3 schema).
+- **YAML & TOML**: Strict YAML parsing across `gcp-marketplace/schema.yaml`, `azure-marketplace/manifest.yaml`, `aws/cloudformation/mailwoman-ecs-fargate.yaml` (with CloudFormation intrinsic tags), `aws-marketplace/ecr-promote.yml`, `.github/workflows/ecr-promote.yml`, `.github/workflows/ci.yml`, and `render.yaml`, plus TOML validation on `fly/fly.toml`.
 
 ## License
 

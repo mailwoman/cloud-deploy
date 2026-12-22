@@ -1,0 +1,41 @@
+# Fly.io deployment template for Mailwoman (https://fly.io/docs/reference/configuration/)
+#
+# Deploys the hardened distroless Mailwoman HTTP and OGC API container on port 9895.
+# Boots parse-only with bundled neural weights (/health, /parse, /parse/batch).
+# Populate the /data volume with a WOF candidate gazetteer database and set
+# MAILWOMAN_CANDIDATE_DB=/data/wof/candidate.db to enable /geocode and /batch.
+
+app = "mailwoman"
+primary_region = "iad"
+
+[build]
+  image = "ghcr.io/sister-software/mailwoman:13.1.0-distroless"
+
+[env]
+  NODE_ENV = "production"
+  MAILWOMAN_DATA_ROOT = "/data"
+  MAILWOMAN_BATCH_MAX = "1000"
+
+[http_service]
+  internal_port = 9895
+  force_https = true
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 1
+
+  [[http_service.checks]]
+    grace_period = "30s"
+    interval = "30s"
+    method = "GET"
+    timeout = "5s"
+    path = "/health"
+    protocol = "http"
+
+[[vm]]
+  memory = "1gb"
+  cpu_kind = "shared"
+  cpus = 1
+
+[mounts]
+  source = "mailwoman_data"
+  destination = "/data"
